@@ -9,7 +9,7 @@ import type {
 	TestProgressRecord
 } from '$lib/types/assessment';
 
-const STORAGE_KEY = 'bcs_assessment_v1';
+const STORAGE_KEY = 'bcs_assessment_v2';
 
 interface PersistedState {
 	isLoggedIn: boolean;
@@ -23,8 +23,8 @@ interface PersistedState {
 
 function createInitialPersistedState(): PersistedState {
 	return {
-		isLoggedIn: true,
-		username: 'nadia.putri@kampus.ac.id',
+		isLoggedIn: false,
+		username: '',
 		hasAgreedGuidelines: false,
 		participantType: 'kandidat-magang',
 		profileOverrides: {
@@ -42,8 +42,8 @@ function createInitialPersistedState(): PersistedState {
 }
 
 class AssessmentStore {
-	isLoggedIn = $state(true);
-	username = $state('nadia.putri@kampus.ac.id');
+	isLoggedIn = $state(false);
+	username = $state('');
 	hasAgreedGuidelines = $state(false);
 	participantType = $state<ParticipantType>('kandidat-magang');
 	profileOverrides = $state<Record<ParticipantType, Record<string, string>>>({

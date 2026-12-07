@@ -10,23 +10,28 @@
 
 	const isLoginPage = $derived($page.url.pathname === '/login');
 	const isExamPage = $derived($page.url.pathname.startsWith('/tes/'));
-	const isPanduanPage = $derived($page.url.pathname === '/panduan');
+	const canAccessDashboard = $derived(assessment.hasAgreedGuidelines && assessment.isLoggedIn);
 
 	const navItems = [
 		{ href: '/', label: 'Beranda', icon: 'dashboard' },
-		{ href: '/panduan', label: 'Panduan', icon: 'policy' },
-		{ href: '/career', label: 'Karir BCS', icon: 'work' }
+		{ href: '/panduan', label: 'Panduan', icon: 'policy' }
 	];
 
 	const visibleNavItems = $derived(
-		assessment.hasAgreedGuidelines ? navItems : navItems.filter((item) => item.href !== '/')
+		canAccessDashboard ? navItems : navItems.filter((item) => item.href !== '/')
 	);
 
 	$effect(() => {
 		if (!browser) return;
 		const path = $page.url.pathname;
-		if (!assessment.hasAgreedGuidelines && (path === '/' || path.startsWith('/tes/'))) {
+		if (!assessment.hasAgreedGuidelines && path !== '/panduan') {
 			goto('/panduan', { replaceState: true });
+		} else if (
+			assessment.hasAgreedGuidelines &&
+			!assessment.isLoggedIn &&
+			(path === '/' || path.startsWith('/tes/'))
+		) {
+			goto('/login', { replaceState: true });
 		}
 	});
 
@@ -42,7 +47,7 @@
 		<header class="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800/80 sticky top-0 z-40 px-4 md:px-8 py-3.5 shadow-xs">
 			<div class="max-w-6xl mx-auto flex items-center justify-between gap-3">
 				<!-- Brand -->
-				<a href={assessment.hasAgreedGuidelines ? '/' : '/panduan'} class="flex items-center gap-3 group">
+				<a href={canAccessDashboard ? '/' : assessment.hasAgreedGuidelines ? '/login' : '/panduan'} class="flex items-center gap-3 group">
 					<div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-indigo-500 to-purple-600 text-white flex items-center justify-center shadow-lg shadow-indigo-500/20 group-hover:scale-105 transition-transform">
 						<span class="material-symbols-outlined text-2xl">fact_check</span>
 					</div>
@@ -141,7 +146,7 @@
 			</div>
 		</footer>
 
-		{#if assessment.hasAgreedGuidelines || !isPanduanPage}
+		{#if canAccessDashboard}
 			<!-- MOBILE BOTTOM NAVIGATION -->
 			<nav aria-label="Navigasi seluler" class="md:hidden fixed bottom-0 inset-x-0 bg-white/95 dark:bg-slate-900/95 backdrop-blur-lg border-t border-slate-200/90 dark:border-slate-800/90 z-50 px-2 py-2 shadow-2xl flex items-center justify-around">
 				{#each visibleNavItems as item}

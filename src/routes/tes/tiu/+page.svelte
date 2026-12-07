@@ -15,12 +15,6 @@
 	const currentQ = $derived(TIU_QUESTIONS[activeIndex]);
 	const answeredCount = $derived(Object.keys(answers).length);
 
-	function formatTime(sec: number): string {
-		const m = String(Math.floor(sec / 60)).padStart(2, '0');
-		const s = String(sec % 60).padStart(2, '0');
-		return `${m}:${s}`;
-	}
-
 	onMount(() => {
 		try {
 			const saved = sessionStorage.getItem('bcs_tiu_autosave');
@@ -107,12 +101,12 @@
 </script>
 
 <svelte:head>
-	<title>Tes Intelegensi Umum (TIU 5) | BCS Assessment</title>
+	<title>Cognitive | BCS Assessment</title>
 </svelte:head>
 
 <div class="min-h-screen flex flex-col">
 	{#if stage === 'intro'}
-		<TestHeader title="Test Intelegensi Umum (TIU)" subtitle="Petunjuk & Contoh Soal" exitHref="/" />
+		<TestHeader title="Cognitive" subtitle="Petunjuk & Contoh Soal" exitHref="/" />
 
 		<main class="flex-1 max-w-6xl w-full mx-auto px-4 md:px-8 py-8 md:py-12 flex items-center">
 			<div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
@@ -124,7 +118,7 @@
 							<rect x="20" y="20" width="380" height="40" rx="16" fill="#4f46e5" />
 							<circle cx="46" cy="40" r="5" fill="#fbbf24" />
 							<circle cx="64" cy="40" r="5" fill="#c7d2fe" />
-							<text x="84" y="44" fill="#ffffff" font-family="sans-serif" font-weight="700" font-size="12">CONTOH ANALOGI POLA TIU</text>
+							<text x="84" y="44" fill="#ffffff" font-family="sans-serif" font-weight="700" font-size="12">CONTOH ANALOGI POLA COGNITIVE</text>
 
 							<!-- Row 1 -->
 							<rect x="44" y="80" width="70" height="64" rx="12" fill="rgba(148,163,184,0.12)" stroke="currentColor" stroke-opacity="0.25" stroke-width="1.5" />
@@ -175,7 +169,7 @@
 							25 Soal • 7 Menit
 						</span>
 						<h1 class="text-2xl md:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-							Test Intelegensi Umum (TIU)
+							Cognitive
 						</h1>
 						<p class="text-xs md:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
 							Pada tes ini, Anda akan melihat beberapa gambar. Tugas Anda adalah mencari gambar yang tepat sesuai dengan perubahan pada gambar yang diberikan.
@@ -203,7 +197,7 @@
 							onclick={startTest}
 							class="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
 						>
-							<span>Mulai Tes TIU</span>
+							<span>Mulai Tes Cognitive</span>
 							<span class="material-symbols-outlined text-base">arrow_forward</span>
 						</button>
 					</div>
@@ -212,9 +206,8 @@
 		</main>
 	{:else if stage === 'running'}
 		<TestHeader
-			title="Tes Intelegensi Umum (TIU 5)"
+			title="Cognitive"
 			subtitle="Analogi & Penalaran Pola Gambar"
-			timerText={formatTime(secondsLeft)}
 			progressBadge="{answeredCount} / {TIU_TOTAL_QUESTIONS} Terjawab"
 			showFinish={true}
 			onFinish={finishTest}
@@ -224,7 +217,7 @@
 		<main class="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-6">
 			<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 				<!-- Left Main Question Card -->
-				<section aria-label="Area soal TIU" class="lg:col-span-8 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-6">
+				<section aria-label="Area soal Cognitive" class="lg:col-span-8 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-6">
 					<!-- Header -->
 					<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
 						<div>
@@ -264,7 +257,7 @@
 							<span class="text-slate-500 dark:text-slate-400">Pilih salah satu gambar (A–E)</span>
 						</div>
 
-						<div class="grid grid-cols-2 sm:grid-cols-5 gap-3" role="radiogroup" aria-label="Pilihan gambar TIU">
+						<div class="grid grid-cols-2 sm:grid-cols-5 gap-3" role="radiogroup" aria-label="Pilihan gambar Cognitive">
 							{#each currentQ.options as opt}
 								{@const isSelected = answers[activeIndex] === opt.key}
 								<button
@@ -322,7 +315,7 @@
 					<div class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 shadow-sm space-y-2.5">
 						<span class="text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Tipe Soal</span>
 						<div class="px-4 py-2.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/60 text-center">
-							<span class="text-sm font-black text-indigo-700 dark:text-indigo-300">Tes Intelegensi Umum</span>
+							<span class="text-sm font-black text-indigo-700 dark:text-indigo-300">Cognitive</span>
 						</div>
 					</div>
 
@@ -357,9 +350,9 @@
 			</div>
 		</main>
 	{:else}
-		<TestHeader title="Tes Intelegensi Umum (TIU 5)" exitHref="/" exitLabel="Dashboard" />
+		<TestHeader title="Cognitive" exitHref="/" exitLabel="Dashboard" />
 		<TestCompletionCard
-			testTitle="Tes TIU"
+			testTitle="Tes Cognitive"
 			message="Seluruh jawaban Anda telah berhasil dikirim dan tersimpan dengan aman di sistem BCS Assessment PT Buana Centra Swakarsa untuk proses scoring berikutnya."
 			summaryLabel="Total Soal Terjawab"
 			summaryValue="{answeredCount} / {TIU_TOTAL_QUESTIONS} Soal"

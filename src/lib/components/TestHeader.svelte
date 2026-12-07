@@ -5,7 +5,6 @@
 	interface Props {
 		title: string;
 		subtitle?: string;
-		timerText?: string;
 		progressBadge?: string;
 		progressIcon?: string;
 		showFinish?: boolean;
@@ -19,7 +18,6 @@
 	let {
 		title,
 		subtitle,
-		timerText,
 		progressBadge,
 		progressIcon = 'fact_check',
 		showFinish = false,
@@ -51,14 +49,6 @@
 				</div>
 			</a>
 		</div>
-
-		<!-- Center / Timer -->
-		{#if timerText}
-			<div class="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-300 font-mono text-xs font-black tabular-nums">
-				<span class="material-symbols-outlined text-base text-amber-600 dark:text-amber-400">alarm</span>
-				<span>{timerText}</span>
-			</div>
-		{/if}
 
 		<!-- Right Controls -->
 		<div class="flex items-center gap-2 shrink-0">

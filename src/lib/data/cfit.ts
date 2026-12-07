@@ -4,7 +4,7 @@ export const CFIT_SUBTESTS: CfitSubtestConfig[] = [
 	{
 		id: 0,
 		name: 'Test 1',
-		sidebarLabel: 'CFIT 3 - Test 1',
+		sidebarLabel: 'Cognitive - Test 1',
 		badge: 'Deret Gambar',
 		durationSeconds: 180,
 		durationLabel: '3 Menit',
@@ -17,7 +17,7 @@ export const CFIT_SUBTESTS: CfitSubtestConfig[] = [
 	{
 		id: 1,
 		name: 'Test 2',
-		sidebarLabel: 'CFIT 3 - Test 2',
+		sidebarLabel: 'Cognitive - Test 2',
 		badge: 'Pilih 2 Jawaban',
 		durationSeconds: 240,
 		durationLabel: '4 Menit',
@@ -30,7 +30,7 @@ export const CFIT_SUBTESTS: CfitSubtestConfig[] = [
 	{
 		id: 2,
 		name: 'Test 3',
-		sidebarLabel: 'CFIT 3 - Test 3',
+		sidebarLabel: 'Cognitive - Test 3',
 		badge: 'Matriks Pola',
 		durationSeconds: 180,
 		durationLabel: '3 Menit',
@@ -43,7 +43,7 @@ export const CFIT_SUBTESTS: CfitSubtestConfig[] = [
 	{
 		id: 3,
 		name: 'Test 4',
-		sidebarLabel: 'CFIT 3 - Test 4',
+		sidebarLabel: 'Cognitive - Test 4',
 		badge: 'Posisi Titik',
 		durationSeconds: 150,
 		durationLabel: '2,5 Menit',

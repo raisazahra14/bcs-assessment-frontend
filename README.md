@@ -1,6 +1,6 @@
 # BCS Assessment — Frontend Portal
 
-Portal asesmen psikotes dan seleksi karir **PT Buana Centra Swakarsa (BCS)** yang dibangun dari prototype Google Stitch dan diselaraskan 100% dengan **tech stack** dan **design tone** dari [`bcs-academy-frontend`](https://github.com/raisazahra14/bcs-academy-frontend).
+Portal asesmen psikotes digital **PT Buana Centra Swakarsa (BCS)** yang dibangun dari prototype Google Stitch dan diselaraskan 100% dengan **tech stack** dan **design tone** dari [`bcs-academy-frontend`](https://github.com/raisazahra14/bcs-academy-frontend).
 
 ## Tech Stack
 
@@ -12,17 +12,16 @@ Portal asesmen psikotes dan seleksi karir **PT Buana Centra Swakarsa (BCS)** yan
 
 ## Daftar Route Utama
 
-> **Alur Masuk Asesmen:** Saat pertama kali membuka `http://localhost:5175/`, sistem otomatis mengarahkan peserta ke `/panduan` terlebih dahulu. Setelah mencentang persetujuan dan klik **Setuju dan Lanjutkan**, peserta masuk ke **Beranda / Dashboard Asesmen** (`/`).
+> **Alur Masuk Asesmen:** Saat membuka `http://localhost:5175/`, sistem otomatis mengarahkan peserta ke `/panduan` terlebih dahulu. Setelah mencentang persetujuan dan klik **Setuju dan Lanjutkan**, peserta diarahkan ke halaman `/login`. Setelah berhasil login, peserta masuk ke **Dashboard / Beranda Asesmen** (`/`).
 
 - `/` — **Dashboard Asesmen Peserta** (Switcher kategori `Karyawan` / `Kandidat — Karyawan` / `Kandidat — Magang`, Step 1 Verifikasi Data Diri, Step 2 Paket Soal, Step 3 Scoring & Pengiriman Hasil)
 - `/panduan` — **Panduan & Persetujuan** (Tab Peringatan UU ITE, Kesiapan Perangkat & Akun, Tata Tertib, Persetujuan)
 - `/login` — **Login Peserta** (Username, Password, Verifikasi Captcha 6-digit + helper demo)
-- `/career` — **BCS Career Portal** (Pencarian & filter 6 lowongan + Quick Apply modal + profil perusahaan)
-- `/tes/kraepelin` — **Test Kraepelin / Tes Koran** (Mode 3 Kolom/Sesi & Mode 50 Kolom Penuh, 50×28 digit asli, Keyboard + Numpad + Fullscreen)
-- `/tes/papi` — **Test Psikologi PAPI Kostick** (90 pasang pernyataan forced-choice + timer 25 menit + navigator)
-- `/tes/cfit` — **Test CFIT Skala 3** (4 Subtes: Deret, Klasifikasi pilih-2, Matriks Pola, Topologi Titik — 50 puzzle SVG)
-- `/tes/tiu` — **Test Intelegensi Umum (TIU 5)** (25 soal analogi gambar SVG + timer 7 menit + grid 25 nomor)
-- `/tes/tbc` — **Tes Bidang & Kompetensi (TBC\*)** (10 soal kompetensi operasional logistik, WMS, dan K3/HSE)
+- `/tes/kraepelin` — **Test Kraepelin / Tes Koran** (Mode 3 Kolom/Sesi & Mode 50 Kolom Penuh, 50×28 digit asli, Keyboard + Numpad + Fullscreen; timer berjalan tersembunyi di latar belakang)
+- `/tes/papi` — **Test Psikologi PAPI Kostick** (90 pasang pernyataan forced-choice + navigator; timer berjalan tersembunyi di latar belakang)
+- `/tes/cfit` — **Test CFIT Skala 3** (4 Subtes: Deret, Klasifikasi pilih-2, Matriks Pola, Topologi Titik — 50 puzzle SVG; perpindahan subtes otomatis di latar belakang)
+- `/tes/tiu` — **Test Intelegensi Umum (TIU 5)** (25 soal analogi gambar SVG + grid 25 nomor; timer berjalan tersembunyi di latar belakang)
+- `/tes/tbc` — **Tes Bidang & Kompetensi (TBC\*)** (10 soal kompetensi operasional logistik, WMS, dan K3/HSE; timer berjalan tersembunyi di latar belakang)
 
 ## Menjalankan di VS Code
 

@@ -17,12 +17,6 @@
 	const answeredCount = $derived(Object.keys(selectedAnswers).length);
 	const progressPct = $derived(Math.round(((currentIndex + 1) / PAPI_QUESTIONS.length) * 100));
 
-	function formatTime(sec: number): string {
-		const m = String(Math.floor(sec / 60)).padStart(2, '0');
-		const s = String(sec % 60).padStart(2, '0');
-		return `${m}:${s}`;
-	}
-
 	onMount(() => {
 		try {
 			const saved = sessionStorage.getItem('bcs_papi_autosave');
@@ -118,12 +112,12 @@
 </script>
 
 <svelte:head>
-	<title>Test Psikologi PAPI Kostick | BCS Assessment</title>
+	<title>Personality | BCS Assessment</title>
 </svelte:head>
 
 <div class="min-h-screen flex flex-col">
 	{#if stage === 'intro'}
-		<TestHeader title="Test Psikologi PAPI Kostick" subtitle="Petunjuk Pengerjaan (90 Pernyataan)" exitHref="/" />
+		<TestHeader title="Personality" subtitle="Petunjuk Pengerjaan (90 Pernyataan)" exitHref="/" />
 
 		<main class="flex-1 max-w-6xl w-full mx-auto px-4 md:px-8 py-8 md:py-12 flex items-center">
 			<div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
@@ -155,7 +149,7 @@
 							90 Pernyataan • 25 Menit
 						</span>
 						<h1 class="text-2xl md:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-							Test Psikologi PAPI Kostick
+							Personality
 						</h1>
 						<p class="text-xs md:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
 							Tes yang mengukur perilaku dan gaya kerja Anda melalui 20 aspek kepribadian kerja seperti kepemimpinan, ambisi kerja, ketelitian, serta kemampuan bersosialisasi di lingkungan perusahaan.
@@ -183,7 +177,7 @@
 						onclick={startTest}
 						class="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition-all inline-flex items-center gap-2 cursor-pointer active:scale-95"
 					>
-						<span>Mulai Tes PAPI Kostick</span>
+						<span>Mulai Tes Personality</span>
 						<span class="material-symbols-outlined text-base">arrow_forward</span>
 					</button>
 				</div>
@@ -191,9 +185,8 @@
 		</main>
 	{:else if stage === 'running'}
 		<TestHeader
-			title="Test Psikologi PAPI Kostick"
+			title="Personality"
 			subtitle="Pertanyaan {currentQ.num} dari {PAPI_QUESTIONS.length}"
-			timerText={formatTime(secondsLeft)}
 			progressBadge="{answeredCount} / {PAPI_QUESTIONS.length} Terjawab"
 			showFinish={true}
 			onFinish={finishTest}
@@ -252,7 +245,7 @@
 					Pilih salah satu pernyataan yang paling menggambarkan diri Anda:
 				</p>
 
-				<div class="space-y-3.5" role="radiogroup" aria-label="Pilihan pernyataan PAPI Kostick">
+				<div class="space-y-3.5" role="radiogroup" aria-label="Pilihan pernyataan Personality">
 					{#each [
 						{ choice: 'A' as const, text: currentQ.a },
 						{ choice: 'B' as const, text: currentQ.b }
@@ -305,9 +298,9 @@
 			</section>
 		</main>
 	{:else}
-		<TestHeader title="Test Psikologi PAPI Kostick" exitHref="/" exitLabel="Dashboard" />
+		<TestHeader title="Personality" exitHref="/" exitLabel="Dashboard" />
 		<TestCompletionCard
-			testTitle="Test Psikologi PAPI Kostick"
+			testTitle="Tes Personality"
 			message="Seluruh jawaban Anda telah tercatat dengan aman di sistem BCS Assessment PT Buana Centra Swakarsa untuk proses scoring profil kerja berikutnya."
 			summaryLabel="Total Pernyataan Terjawab"
 			summaryValue="{answeredCount} / {PAPI_QUESTIONS.length} Pernyataan"

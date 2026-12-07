@@ -15,12 +15,6 @@
 	const currentQ = $derived(TBC_QUESTIONS[activeIndex]);
 	const answeredCount = $derived(Object.keys(answers).length);
 
-	function formatTime(sec: number): string {
-		const m = String(Math.floor(sec / 60)).padStart(2, '0');
-		const s = String(sec % 60).padStart(2, '0');
-		return `${m}:${s}`;
-	}
-
 	onMount(() => {
 		try {
 			const saved = sessionStorage.getItem('bcs_tbc_autosave');
@@ -162,7 +156,6 @@
 		<TestHeader
 			title="Tes Bidang & Kompetensi (TBC*)"
 			subtitle="Operasional Logistik & HSE"
-			timerText={formatTime(secondsLeft)}
 			progressBadge="{answeredCount} / {TBC_QUESTIONS.length} Terjawab"
 			showFinish={true}
 			onFinish={finishTest}

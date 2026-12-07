@@ -10,6 +10,8 @@ export interface ParticipantProfileField {
 
 export interface TestModuleMeta {
 	id: TestId;
+	code?: string;
+	version?: string;
 	name: string;
 	shortName: string;
 	duration: string;
@@ -49,18 +51,6 @@ export interface SubmissionRecord {
 	candidateName: string;
 	candidateCode: string;
 	completedTests: TestId[];
-}
-
-export interface JobVacancy {
-	id: string;
-	reqCode: string;
-	title: string;
-	division: 'Operations' | 'Fleet' | 'Warehouse' | 'Corporate';
-	divisionLabel: string;
-	employmentType: string;
-	location: string;
-	summary: string;
-	searchKeywords: string;
 }
 
 export interface PapiQuestion {

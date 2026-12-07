@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
-	import { ALL_TEST_CATALOG } from '$lib/data/participants';
 	import { assessment } from '$lib/stores/assessment.svelte';
 	import type { ParticipantType, SubmissionRecord } from '$lib/types/assessment';
 
@@ -20,7 +19,6 @@
 	const activeSubmission = $derived(assessment.activeSubmission);
 
 	let showProfileEditor = $state(false);
-	let showAllCatalog = $state(false);
 	let profileSavedToast = $state(false);
 	let submissionModal = $state<SubmissionRecord | null>(null);
 
@@ -54,15 +52,13 @@
 			return iso;
 		}
 	}
-
-	const allModulesList = Object.values(ALL_TEST_CATALOG);
 </script>
 
 <svelte:head>
 	<title>Dashboard Asesmen | BCS Assessment</title>
 </svelte:head>
 
-{#if assessment.hasAgreedGuidelines}
+{#if assessment.hasAgreedGuidelines && assessment.isLoggedIn}
 <div class="space-y-6">
 	<!-- WELCOME HERO BANNER (Harmonized with bcs-academy-frontend) -->
 	<section class="relative rounded-3xl p-6 md:p-8 bg-gradient-to-r from-indigo-900 via-indigo-950 to-purple-950 border border-indigo-800/40 shadow-xl overflow-hidden">
@@ -252,7 +248,7 @@
 						<!-- Top Badges -->
 						<div class="flex items-center justify-between gap-2 mb-3">
 							<span class="font-mono px-2.5 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-								TES 0{idx + 1}
+								{test.code ? `TES 0${idx + 1} • ${test.code}` : `TES 0${idx + 1}`}
 							</span>
 
 							{#if isDone}
@@ -330,36 +326,7 @@
 			{/each}
 		</div>
 
-		<!-- Quick Access for All 5 Modules (For Reviewers) -->
-		<div class="pt-1">
-			<button
-				type="button"
-				onclick={() => (showAllCatalog = !showAllCatalog)}
-				class="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-			>
-				<span class="material-symbols-outlined text-base">{showAllCatalog ? 'expand_less' : 'apps'}</span>
-				<span>{showAllCatalog ? 'Sembunyikan Semua Modul Prototype' : 'Lihat Akses Cepat Seluruh 5 Modul Tes (Kraepelin, PAPI, CFIT 3, TIU 5, TBC*)'}</span>
-			</button>
 
-			{#if showAllCatalog}
-				<div class="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-					{#each allModulesList as mod}
-						<a
-							href={mod.route}
-							class="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-400 dark:hover:border-indigo-500 transition-all flex items-center justify-between gap-2 group"
-						>
-							<div class="min-w-0">
-								<p class="text-xs font-black text-slate-900 dark:text-white group-hover:text-indigo-600 dark:group-hover:text-indigo-400 truncate">
-									{mod.name}
-								</p>
-								<p class="text-[10px] text-slate-500 dark:text-slate-400 truncate">{mod.duration} • {mod.itemsLabel}</p>
-							</div>
-							<span class="material-symbols-outlined text-base text-slate-400 group-hover:text-indigo-600 dark:group-hover:text-indigo-400">open_in_new</span>
-						</a>
-					{/each}
-				</div>
-			{/if}
-		</div>
 	</section>
 
 	<!-- STEP 3: SCORING & PENGIRIMAN HASIL -->
@@ -416,19 +383,23 @@
 	<div class="min-h-[60vh] flex items-center justify-center p-4">
 		<div class="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 text-center space-y-4 shadow-lg">
 			<div class="w-16 h-16 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto">
-				<span class="material-symbols-outlined text-3xl">policy</span>
+				<span class="material-symbols-outlined text-3xl">
+					{assessment.hasAgreedGuidelines ? 'login' : 'policy'}
+				</span>
 			</div>
 			<h1 class="text-lg font-black text-slate-900 dark:text-white tracking-tight">
-				Mengarahkan ke Halaman Panduan...
+				{assessment.hasAgreedGuidelines ? 'Mengarahkan ke Halaman Login...' : 'Mengarahkan ke Halaman Panduan...'}
 			</h1>
 			<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-				Anda perlu membaca dan menyetujui panduan serta ketentuan asesmen terlebih dahulu sebelum masuk ke Dashboard Asesmen.
+				{assessment.hasAgreedGuidelines
+					? 'Silakan masuk menggunakan akun asesmen Anda sebelum mengakses Dashboard Asesmen.'
+					: 'Anda perlu membaca dan menyetujui panduan serta ketentuan asesmen terlebih dahulu sebelum masuk ke halaman Login dan Dashboard.'}
 			</p>
 			<a
-				href="/panduan"
+				href={assessment.hasAgreedGuidelines ? '/login' : '/panduan'}
 				class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md transition-all"
 			>
-				<span>Buka Halaman Panduan</span>
+				<span>{assessment.hasAgreedGuidelines ? 'Buka Halaman Login' : 'Buka Halaman Panduan'}</span>
 				<span class="material-symbols-outlined text-base">arrow_forward</span>
 			</a>
 		</div>

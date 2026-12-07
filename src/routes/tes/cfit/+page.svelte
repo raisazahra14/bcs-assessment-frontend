@@ -30,12 +30,6 @@
 		Object.values(answers).filter((arr) => arr && arr.length > 0).length
 	);
 
-	function formatTime(sec: number): string {
-		const m = String(Math.floor(sec / 60)).padStart(2, '0');
-		const s = String(sec % 60).padStart(2, '0');
-		return `${m}:${s}`;
-	}
-
 	onMount(() => {
 		try {
 			const saved = sessionStorage.getItem('bcs_cfit_autosave');
@@ -166,12 +160,12 @@
 </script>
 
 <svelte:head>
-	<title>Tes CFIT Skala 3 | BCS Assessment</title>
+	<title>Cognitive | BCS Assessment</title>
 </svelte:head>
 
 <div class="min-h-screen flex flex-col">
 	{#if stage === 'intro'}
-		<TestHeader title="Test CFIT 3" subtitle="Culture Fair Intelligence Test • 4 Subtes" exitHref="/" />
+		<TestHeader title="Cognitive" subtitle="Penalaran Pola Visual • 4 Subtes" exitHref="/" />
 
 		<main class="flex-1 max-w-6xl w-full mx-auto px-4 md:px-8 py-8 space-y-10">
 			<!-- Hero Row -->
@@ -183,7 +177,7 @@
 							<rect x="16" y="16" width="348" height="36" rx="16" fill="#4f46e5" />
 							<circle cx="38" cy="34" r="4.5" fill="#fbbf24" />
 							<circle cx="54" cy="34" r="4.5" fill="#c7d2fe" />
-							<text x="72" y="38" fill="#ffffff" font-family="sans-serif" font-weight="700" font-size="11">CFIT SKALA 3 • 4 SUBTES</text>
+							<text x="72" y="38" fill="#ffffff" font-family="sans-serif" font-weight="700" font-size="11">COGNITIVE • 4 SUBTES</text>
 
 							<!-- Mini series -->
 							<rect x="36" y="72" width="64" height="60" rx="10" fill="rgba(148,163,184,0.12)" stroke="currentColor" stroke-opacity="0.25" />
@@ -227,7 +221,7 @@
 							4 Subtes • 50 Soal • 12,5 Menit
 						</span>
 						<h1 class="text-2xl md:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-							Test CFIT 3 (Culture Fair Intelligence Test)
+							Cognitive
 						</h1>
 						<p class="text-xs md:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
 							Pada tes ini, Anda akan mengerjakan beberapa jenis soal yang berisi gambar dan pola. Tugas Anda adalah mengamati gambar, memahami pola atau hubungan antar gambar, kemudian memilih jawaban yang paling tepat.
@@ -253,7 +247,7 @@
 						onclick={startTest}
 						class="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition-all inline-flex items-center gap-2 cursor-pointer active:scale-95"
 					>
-						<span>Mulai Tes CFIT 3</span>
+						<span>Mulai Tes Cognitive</span>
 						<span class="material-symbols-outlined text-base">arrow_forward</span>
 					</button>
 				</div>
@@ -271,9 +265,8 @@
 						<article class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-3">
 							<div class="flex items-center justify-between gap-2">
 								<h3 class="text-sm font-black text-slate-900 dark:text-white">{sub.guideTitle}</h3>
-								<span class="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-mono text-[11px] font-bold shrink-0">
-									<span class="material-symbols-outlined text-xs">timer</span>
-									<span>{sub.durationLabel}</span>
+								<span class="inline-flex items-center px-3 py-1 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-mono text-[11px] font-bold shrink-0">
+									{sub.durationLabel}
 								</span>
 							</div>
 							<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{sub.guideBody}</p>
@@ -287,9 +280,8 @@
 		</main>
 	{:else if stage === 'running'}
 		<TestHeader
-			title="Tes CFIT 3"
+			title="Cognitive"
 			subtitle={currentSub.sidebarLabel}
-			timerText={formatTime(secondsLeft)}
 			progressBadge="{subtestAnsweredCount} / {currentSub.totalQ} Terjawab"
 			showFinish={true}
 			onFinish={finishTest}
@@ -299,7 +291,7 @@
 		<main class="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-6">
 			<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
 				<!-- Left Main Question Card -->
-				<section aria-label="Area soal CFIT 3" class="lg:col-span-8 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-5">
+				<section aria-label="Area soal Cognitive" class="lg:col-span-8 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-5">
 					<!-- Subtest Tabs -->
 					<div class="flex flex-wrap items-center gap-2 border-b border-slate-100 dark:border-slate-800 pb-4" role="tablist">
 						{#each CFIT_SUBTESTS as sub}
@@ -382,7 +374,7 @@
 						>
 							<span>
 								{activeQ === currentSub.totalQ - 1 && activeSubtest === CFIT_SUBTESTS.length - 1
-									? 'Selesaikan CFIT 3'
+									? 'Selesaikan Tes Cognitive'
 									: activeQ === currentSub.totalQ - 1
 										? 'Lanjut Subtes Berikutnya'
 										: 'Berikutnya'}
@@ -432,9 +424,9 @@
 			</div>
 		</main>
 	{:else}
-		<TestHeader title="Tes CFIT 3" exitHref="/" exitLabel="Dashboard" />
+		<TestHeader title="Cognitive" exitHref="/" exitLabel="Dashboard" />
 		<TestCompletionCard
-			testTitle="Tes CFIT 3"
+			testTitle="Tes Cognitive"
 			message="Seluruh jawaban Anda dari Test 1 hingga Test 4 telah berhasil dikirim dan tersimpan dengan aman di sistem BCS Assessment PT Buana Centra Swakarsa."
 			summaryLabel="Total Soal Terjawab (4 Subtes)"
 			summaryValue="{totalAnsweredCount} / {TOTAL_CFIT_ITEMS} Soal"

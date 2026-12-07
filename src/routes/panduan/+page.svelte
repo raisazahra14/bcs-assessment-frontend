@@ -13,10 +13,7 @@
 		}
 		errorMsg = '';
 		assessment.agreeGuidelines();
-		if (!assessment.isLoggedIn) {
-			assessment.login(assessment.username);
-		}
-		goto('/');
+		goto(assessment.isLoggedIn ? '/' : '/login');
 	}
 </script>
 
@@ -27,11 +24,6 @@
 <div class="max-w-4xl mx-auto space-y-6">
 	<!-- Header -->
 	<div class="text-center space-y-3">
-		<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
-			<span class="material-symbols-outlined text-sm">looks_one</span>
-			<span>Langkah 1: Baca & Setujui Panduan → Langkah 2: Dashboard Asesmen</span>
-		</div>
-		<br />
 		<div class="inline-flex items-center gap-3 px-4 py-2 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
 			<img src="/bcs-logo.png" alt="BCS Logistics" class="h-6 w-auto object-contain" />
 			<span class="h-4 w-px bg-slate-200 dark:bg-slate-700"></span>
@@ -71,8 +63,8 @@
 			class="flex items-center justify-between gap-3 px-5 py-3.5 rounded-2xl border text-xs font-bold transition-all cursor-pointer {activeTab === 'panduan' ? 'bg-indigo-600 text-white border-indigo-500 shadow-lg shadow-indigo-600/20' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700'}"
 		>
 			<span class="flex items-center gap-2">
-				<span class="material-symbols-outlined text-lg">devices</span>
-				<span>Panduan Perangkat & Sistem</span>
+				<span class="material-symbols-outlined text-lg">menu_book</span>
+				<span>Panduan Akun & Sistem</span>
 			</span>
 			<span class="material-symbols-outlined text-lg">
 				{activeTab === 'panduan' ? 'expand_less' : 'expand_more'}
@@ -122,7 +114,7 @@
 					onclick={() => (activeTab = 'panduan')}
 					class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-bold hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-all cursor-pointer"
 				>
-					<span>Lanjut Baca Panduan Perangkat</span>
+					<span>Lanjut Baca Panduan Akun & Sistem</span>
 					<span class="material-symbols-outlined text-base">arrow_forward</span>
 				</button>
 			</div>
@@ -130,51 +122,24 @@
 	{:else}
 		<!-- TAB PANEL 2: PANDUAN & PERSYARATAN -->
 		<section role="tabpanel" class="space-y-5">
-			<!-- Device & Account Readiness -->
-			<div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-				<div class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-4">
-					<div class="flex items-center gap-2.5">
-						<span class="material-symbols-outlined text-indigo-600 dark:text-indigo-400 text-xl">laptop_mac</span>
-						<h2 class="text-sm font-black text-slate-900 dark:text-white">Siapkan Perangkat Anda</h2>
-					</div>
-					<div class="space-y-2.5 text-xs text-slate-600 dark:text-slate-300">
-						<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 flex justify-between gap-2">
-							<span class="font-bold text-slate-500 dark:text-slate-400">Minimum OS</span>
-							<span class="font-bold text-right text-slate-800 dark:text-slate-200">Windows 10 / macOS 12.7 / Android 11 / iOS 15</span>
-						</div>
-						<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 flex justify-between gap-2">
-							<span class="font-bold text-slate-500 dark:text-slate-400">Browser Disarankan</span>
-							<span class="font-bold text-emerald-600 dark:text-emerald-400">Google Chrome / Microsoft Edge Terbaru</span>
-						</div>
-						<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 flex justify-between gap-2">
-							<span class="font-bold text-slate-500 dark:text-slate-400">Tidak Disarankan</span>
-							<span class="font-medium text-rose-600 dark:text-rose-400">Firefox, Opera, Safari, IE</span>
-						</div>
-						<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 flex justify-between gap-2">
-							<span class="font-bold text-slate-500 dark:text-slate-400">Koneksi & Pengaturan</span>
-							<span class="font-bold text-right text-slate-800 dark:text-slate-200">Min. 1 Mbps • JavaScript & Cookies Aktif</span>
-						</div>
-					</div>
+			<!-- Account Readiness -->
+			<div class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 md:p-8 shadow-sm space-y-4">
+				<div class="flex items-center gap-2.5">
+					<span class="material-symbols-outlined text-indigo-600 dark:text-indigo-400 text-xl">badge</span>
+					<h2 class="text-sm font-black text-slate-900 dark:text-white">Siapkan Akun Anda</h2>
 				</div>
-
-				<div class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-4">
-					<div class="flex items-center gap-2.5">
-						<span class="material-symbols-outlined text-indigo-600 dark:text-indigo-400 text-xl">badge</span>
-						<h2 class="text-sm font-black text-slate-900 dark:text-white">Siapkan Akun Anda</h2>
+				<div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-slate-600 dark:text-slate-300">
+					<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1">
+						<p class="font-bold text-slate-800 dark:text-slate-100">Username & Password</p>
+						<p>Pastikan penulisan sesuai, termasuk <strong>huruf besar/kecil dan spasi</strong>.</p>
 					</div>
-					<div class="space-y-2.5 text-xs text-slate-600 dark:text-slate-300">
-						<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1">
-							<p class="font-bold text-slate-800 dark:text-slate-100">Username & Password</p>
-							<p>Pastikan penulisan sesuai, termasuk <strong>huruf besar/kecil dan spasi</strong>.</p>
-						</div>
-						<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1">
-							<p class="font-bold text-slate-800 dark:text-slate-100">Waktu Login</p>
-							<p><strong>Login</strong> sesuai dengan jadwal yang tertera pada undangan asesmen Anda.</p>
-						</div>
-						<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1">
-							<p class="font-bold text-slate-800 dark:text-slate-100">Batas Percobaan Login</p>
-							<p><strong class="text-rose-600 dark:text-rose-400">Dilarang</strong> melakukan percobaan login lebih dari 5 kali.</p>
-						</div>
+					<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1">
+						<p class="font-bold text-slate-800 dark:text-slate-100">Waktu Login</p>
+						<p><strong>Login</strong> sesuai dengan jadwal yang tertera pada undangan asesmen Anda.</p>
+					</div>
+					<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1">
+						<p class="font-bold text-slate-800 dark:text-slate-100">Batas Percobaan Login</p>
+						<p><strong class="text-rose-600 dark:text-rose-400">Dilarang</strong> melakukan percobaan login lebih dari 5 kali.</p>
 					</div>
 				</div>
 			</div>
