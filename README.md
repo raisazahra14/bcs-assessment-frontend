@@ -1,6 +1,6 @@
 # BCS Assessment — Frontend Portal
 
-Portal asesmen psikotes digital **PT Buana Centra Swakarsa (BCS)** yang dibangun dari prototype Google Stitch dan diselaraskan 100% dengan **tech stack** dan **design tone** dari [`bcs-academy-frontend`](https://github.com/raisazahra14/bcs-academy-frontend).
+Portal asesmen psikotes digital **PT Buana Centra Swakarsa (BCS)**
 
 ## Tech Stack
 
