@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { theme } from '$lib/theme.svelte';
 	import { assessment } from '$lib/stores/assessment.svelte';
 
 	let activeTab = $state<'peringatan' | 'panduan'>('peringatan');
@@ -13,7 +14,7 @@
 		}
 		errorMsg = '';
 		assessment.agreeGuidelines();
-		goto(assessment.isLoggedIn ? '/' : '/login');
+		goto('/login', { replaceState: true });
 	}
 </script>
 
@@ -21,7 +22,24 @@
 	<title>Panduan & Persetujuan | BCS Assessment</title>
 </svelte:head>
 
-<div class="max-w-4xl mx-auto space-y-6">
+{#if !assessment.isLoggedIn}
+<div class="min-h-screen w-full py-8 md:py-12 px-4 md:px-8 relative overflow-hidden">
+	<!-- Theme Toggle Button in corner -->
+	<div class="absolute top-4 right-4 z-20">
+		<button
+			type="button"
+			onclick={() => theme.toggle()}
+			class="p-2.5 rounded-2xl bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-white shadow-sm transition-all cursor-pointer"
+			title="Ganti Tema (Light / Dark)"
+			aria-label="Ganti tema tampilan"
+		>
+			<span class="material-symbols-outlined text-lg block">
+				{theme.isDark ? 'light_mode' : 'dark_mode'}
+			</span>
+		</button>
+	</div>
+
+	<div class="max-w-4xl mx-auto space-y-6 relative z-10">
 	<!-- Header -->
 	<div class="text-center space-y-3">
 		<div class="inline-flex items-center gap-3 px-4 py-2 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
@@ -207,4 +225,10 @@
 			<span class="material-symbols-outlined text-base">chevron_right</span>
 		</button>
 	</div>
+
+		<p class="text-center text-[11px] text-slate-400 dark:text-slate-500 pt-2">
+			Copyright © 2026 PT Buana Centra Swakarsa. All rights reserved.
+		</p>
+	</div>
 </div>
+{/if}

@@ -434,8 +434,6 @@
 		<TestCompletionCard
 			testTitle="Tes Performance"
 			message="Seluruh jawaban Anda telah berhasil dikirim dan tersimpan dengan aman di sistem BCS Assessment PT Buana Centra Swakarsa untuk proses scoring kecepatan dan ketelitian."
-			summaryLabel="Total Penjumlahan Diisi"
-			summaryValue="{totalAnswered} Item (Akurasi {accuracyPct}%)"
 			onRetry={retryTest}
 		/>
 	{/if}

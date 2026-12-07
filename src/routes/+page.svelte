@@ -1,13 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { assessment } from '$lib/stores/assessment.svelte';
-	import type { ParticipantType, SubmissionRecord } from '$lib/types/assessment';
-
-	const participantTypes: { id: ParticipantType; label: string }[] = [
-		{ id: 'karyawan', label: 'Karyawan' },
-		{ id: 'kandidat-karyawan', label: 'Kandidat — Karyawan' },
-		{ id: 'kandidat-magang', label: 'Kandidat — Magang' }
-	];
+	import type { SubmissionRecord } from '$lib/types/assessment';
 
 	const activeConfig = $derived(assessment.activeConfig);
 	const profileFields = $derived(assessment.getProfileFields(assessment.participantType));
@@ -38,7 +32,7 @@
 
 	function handleResetDemo() {
 		assessment.resetDemo();
-		goto('/panduan');
+		goto('/panduan', { replaceState: true });
 	}
 
 	function formatDateTime(iso?: string): string {
@@ -96,38 +90,22 @@
 		</div>
 	</section>
 
-	<!-- PARTICIPANT SWITCHER & RESET BAR -->
+	<!-- PARTICIPANT HEADER & RESET BAR -->
 	<div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-1">
 		<div>
 			<h2 class="text-lg font-black text-slate-900 dark:text-white tracking-tight">Dashboard Asesmen Peserta</h2>
-			<p class="text-xs text-slate-500 dark:text-slate-400">Pilih kategori peserta untuk menyesuaikan paket soal dan form verifikasi data diri.</p>
+			<p class="text-xs text-slate-500 dark:text-slate-400">Periksa data diri dan selesaikan seluruh modul asesmen yang ditetapkan untuk akun Anda.</p>
 		</div>
 
-		<div class="flex flex-wrap items-center gap-2">
-			<div class="inline-flex flex-wrap p-1 rounded-2xl bg-slate-200/80 dark:bg-slate-900 border border-slate-300/80 dark:border-slate-800 text-xs font-bold" role="group" aria-label="Pilih jenis peserta">
-				{#each participantTypes as pt}
-					{@const isActive = assessment.participantType === pt.id}
-					<button
-						type="button"
-						aria-pressed={isActive}
-						onclick={() => assessment.setParticipantType(pt.id)}
-						class="px-3.5 py-1.5 rounded-xl transition-all cursor-pointer {isActive ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'}"
-					>
-						{pt.label}
-					</button>
-				{/each}
-			</div>
-
-			<button
-				type="button"
-				onclick={handleResetDemo}
-				title="Reset progres simulasi dan kembali ke halaman panduan"
-				class="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-			>
-				<span class="material-symbols-outlined text-base">restart_alt</span>
-				<span class="hidden sm:inline">Reset Simulasi</span>
-			</button>
-		</div>
+		<button
+			type="button"
+			onclick={handleResetDemo}
+			title="Reset progres simulasi dan kembali ke halaman panduan"
+			class="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0"
+		>
+			<span class="material-symbols-outlined text-base">restart_alt</span>
+			<span>Reset Simulasi</span>
+		</button>
 	</div>
 
 	<!-- STEP 1: DATA DIRI PESERTA -->
@@ -380,7 +358,7 @@
 	</section>
 </div>
 {:else}
-	<div class="min-h-[60vh] flex items-center justify-center p-4">
+	<div class="min-h-screen flex items-center justify-center p-4">
 		<div class="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 text-center space-y-4 shadow-lg">
 			<div class="w-16 h-16 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto">
 				<span class="material-symbols-outlined text-3xl">

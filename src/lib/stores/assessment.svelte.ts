@@ -1,5 +1,9 @@
 import { browser } from '$app/environment';
-import { ALL_TEST_CATALOG, PARTICIPANT_CONFIGS } from '$lib/data/participants';
+import {
+	ALL_TEST_CATALOG,
+	PARTICIPANT_CONFIGS,
+	resolveParticipantTypeByAccount
+} from '$lib/data/participants';
 import type {
 	ParticipantConfig,
 	ParticipantProfileField,
@@ -10,11 +14,16 @@ import type {
 } from '$lib/types/assessment';
 
 const STORAGE_KEY = 'bcs_assessment_v2';
+const SESSION_KEY = 'bcs_assessment_session_v1';
 
-interface PersistedState {
+interface SessionState {
 	isLoggedIn: boolean;
 	username: string;
 	hasAgreedGuidelines: boolean;
+	participantType?: ParticipantType;
+}
+
+interface PersistedState {
 	participantType: ParticipantType;
 	profileOverrides: Record<ParticipantType, Record<string, string>>;
 	progressByParticipant: Record<ParticipantType, Partial<Record<TestId, TestProgressRecord>>>;
@@ -23,9 +32,6 @@ interface PersistedState {
 
 function createInitialPersistedState(): PersistedState {
 	return {
-		isLoggedIn: false,
-		username: '',
-		hasAgreedGuidelines: false,
 		participantType: 'kandidat-magang',
 		profileOverrides: {
 			karyawan: {},
@@ -66,11 +72,6 @@ class AssessmentStore {
 				const raw = localStorage.getItem(STORAGE_KEY);
 				if (raw) {
 					const parsed = JSON.parse(raw) as Partial<PersistedState>;
-					if (typeof parsed.isLoggedIn === 'boolean') this.isLoggedIn = parsed.isLoggedIn;
-					if (typeof parsed.username === 'string') this.username = parsed.username;
-					if (typeof parsed.hasAgreedGuidelines === 'boolean') {
-						this.hasAgreedGuidelines = parsed.hasAgreedGuidelines;
-					}
 					if (
 						parsed.participantType === 'karyawan' ||
 						parsed.participantType === 'kandidat-karyawan' ||
@@ -99,16 +100,50 @@ class AssessmentStore {
 			} catch {
 				// Ignore corrupted localStorage payloads
 			}
+
+			try {
+				const rawSession = sessionStorage.getItem(SESSION_KEY);
+				if (rawSession) {
+					const parsedSession = JSON.parse(rawSession) as Partial<SessionState>;
+					if (typeof parsedSession.isLoggedIn === 'boolean') {
+						this.isLoggedIn = parsedSession.isLoggedIn;
+					}
+					if (typeof parsedSession.username === 'string') {
+						this.username = parsedSession.username;
+					}
+					if (typeof parsedSession.hasAgreedGuidelines === 'boolean') {
+						this.hasAgreedGuidelines = parsedSession.hasAgreedGuidelines;
+					}
+					if (
+						parsedSession.participantType === 'karyawan' ||
+						parsedSession.participantType === 'kandidat-karyawan' ||
+						parsedSession.participantType === 'kandidat-magang'
+					) {
+						this.participantType = parsedSession.participantType;
+					}
+				}
+			} catch {
+				// Ignore corrupted sessionStorage payloads
+			}
 		}
 	}
 
 	private persist() {
 		if (!browser) return;
 		try {
-			const payload: PersistedState = {
+			const sessionPayload: SessionState = {
 				isLoggedIn: this.isLoggedIn,
 				username: this.username,
 				hasAgreedGuidelines: this.hasAgreedGuidelines,
+				participantType: this.participantType
+			};
+			sessionStorage.setItem(SESSION_KEY, JSON.stringify(sessionPayload));
+		} catch {
+			// Ignore quota errors
+		}
+
+		try {
+			const payload: PersistedState = {
 				participantType: this.participantType,
 				profileOverrides: this.profileOverrides,
 				progressByParticipant: this.progressByParticipant,
@@ -167,14 +202,24 @@ class AssessmentStore {
 		this.persist();
 	}
 
-	login(usernameInput: string) {
+	login(usernameInput: string, explicitType?: ParticipantType) {
 		this.isLoggedIn = true;
-		this.username = usernameInput.trim() || 'peserta@bcs-logistics.co.id';
+		this.username = usernameInput.trim() || 'nadia.putri@kampus.ac.id';
+		this.participantType = explicitType ?? resolveParticipantTypeByAccount(this.username);
 		this.persist();
 	}
 
 	logout() {
 		this.isLoggedIn = false;
+		this.hasAgreedGuidelines = false;
+		this.username = '';
+		if (browser) {
+			try {
+				sessionStorage.removeItem(SESSION_KEY);
+			} catch {
+				// Ignore storage access errors
+			}
+		}
 		this.persist();
 	}
 
@@ -262,9 +307,9 @@ class AssessmentStore {
 
 	resetDemo() {
 		const fresh = createInitialPersistedState();
-		this.isLoggedIn = fresh.isLoggedIn;
-		this.username = fresh.username;
-		this.hasAgreedGuidelines = fresh.hasAgreedGuidelines;
+		this.isLoggedIn = false;
+		this.username = '';
+		this.hasAgreedGuidelines = false;
 		this.participantType = fresh.participantType;
 		this.profileOverrides = fresh.profileOverrides;
 		this.progressByParticipant = fresh.progressByParticipant;
@@ -273,6 +318,7 @@ class AssessmentStore {
 		if (browser) {
 			try {
 				localStorage.removeItem(STORAGE_KEY);
+				sessionStorage.removeItem(SESSION_KEY);
 				sessionStorage.removeItem('bcs_tiu_autosave');
 				sessionStorage.removeItem('bcs_cfit_autosave');
 				sessionStorage.removeItem('bcs_kraepelin_autosave');

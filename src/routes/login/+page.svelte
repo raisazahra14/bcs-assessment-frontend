@@ -1,12 +1,15 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { DEMO_ACCOUNTS } from '$lib/data/participants';
 	import { theme } from '$lib/theme.svelte';
 	import { assessment } from '$lib/stores/assessment.svelte';
+	import type { ParticipantType } from '$lib/types/assessment';
 
 	let username = $state('');
 	let password = $state('');
 	let captchaInput = $state('');
 	let captchaCode = $state('585138');
+	let selectedDemoType = $state<ParticipantType | undefined>(undefined);
 	let showPassword = $state(false);
 	let errorMsg = $state('');
 	let isSubmitting = $state(false);
@@ -16,10 +19,13 @@
 		captchaInput = '';
 	}
 
-	function fillDemoCredentials() {
-		username = 'nadia.putri@kampus.ac.id';
-		password = 'bcs-assessment-2026';
+	function fillDemoCredentials(type: ParticipantType) {
+		const account = DEMO_ACCOUNTS.find((a) => a.type === type);
+		if (!account) return;
+		username = account.username;
+		password = account.password;
 		captchaInput = captchaCode;
+		selectedDemoType = account.type;
 		errorMsg = '';
 	}
 
@@ -41,9 +47,9 @@
 		isSubmitting = true;
 		setTimeout(() => {
 			assessment.agreeGuidelines();
-			assessment.login(username);
+			assessment.login(username, selectedDemoType);
 			isSubmitting = false;
-			goto('/');
+			goto('/', { replaceState: true });
 		}, 350);
 	}
 </script>
@@ -104,6 +110,7 @@
 						id="username"
 						type="text"
 						bind:value={username}
+						oninput={() => (selectedDemoType = undefined)}
 						required
 						autocomplete="username"
 						placeholder="nama.kandidat@email.com"
@@ -207,21 +214,26 @@
 
 		<!-- Demo Credential Helper -->
 		<div class="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
-			<div class="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-800/50 flex items-start justify-between gap-3">
+			<div class="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-800/50 space-y-2.5">
 				<div class="flex items-start gap-2.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
 					<span class="material-symbols-outlined text-indigo-500 dark:text-indigo-400 text-base mt-0.5 shrink-0">info</span>
 					<div>
-						<p class="font-bold text-slate-800 dark:text-slate-100">Mode Simulasi Frontend</p>
-						<p class="mt-0.5">Gunakan kredensial undangan atau isi otomatis untuk menguji alur asesmen.</p>
+						<p class="font-bold text-slate-800 dark:text-slate-100">Mode Simulasi Frontend (1 Akun = 1 Peserta)</p>
+						<p class="mt-0.5">Pilih salah satu akun personal berikut atau ketik email undangan secara manual.</p>
 					</div>
 				</div>
-				<button
-					type="button"
-					onclick={fillDemoCredentials}
-					class="shrink-0 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[10px] font-bold transition-all cursor-pointer"
-				>
-					Isi Demo
-				</button>
+				<div class="flex flex-wrap items-center gap-1.5 pl-6">
+					{#each DEMO_ACCOUNTS as acc}
+						{@const isSelected = selectedDemoType === acc.type}
+						<button
+							type="button"
+							onclick={() => fillDemoCredentials(acc.type)}
+							class="px-2.5 py-1.5 rounded-xl text-[10px] font-bold transition-all cursor-pointer border {isSelected ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs' : 'bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700/60 hover:bg-indigo-600 hover:text-white hover:border-indigo-600'}"
+						>
+							{acc.label}
+						</button>
+					{/each}
+				</div>
 			</div>
 		</div>
 	</div>

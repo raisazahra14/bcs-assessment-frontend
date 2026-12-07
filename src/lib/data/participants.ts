@@ -141,3 +141,60 @@ export const PARTICIPANT_CONFIGS: Record<ParticipantType, ParticipantConfig> = {
 		]
 	}
 };
+
+export interface DemoAccount {
+	type: ParticipantType;
+	label: string;
+	username: string;
+	password: string;
+}
+
+export const DEMO_ACCOUNTS: DemoAccount[] = [
+	{
+		type: 'karyawan',
+		label: 'Karyawan',
+		username: 'raka.pratama@bcs-logistics.co.id',
+		password: 'bcs-assessment-2026'
+	},
+	{
+		type: 'kandidat-karyawan',
+		label: 'Kandidat Karyawan',
+		username: 'raka.pratama@email.com',
+		password: 'bcs-assessment-2026'
+	},
+	{
+		type: 'kandidat-magang',
+		label: 'Kandidat Magang',
+		username: 'nadia.putri@kampus.ac.id',
+		password: 'bcs-assessment-2026'
+	}
+];
+
+export function resolveParticipantTypeByAccount(identifier: string): ParticipantType {
+	const normalized = identifier.trim().toLowerCase();
+	if (!normalized) return 'kandidat-magang';
+	if (
+		normalized.includes('@bcs-logistics.co.id') ||
+		normalized.includes('bcs-emp') ||
+		normalized.includes('bcs-04192') ||
+		normalized.includes('karyawan-internal')
+	) {
+		return 'karyawan';
+	}
+	if (
+		normalized === 'raka.pratama@email.com' ||
+		normalized.includes('bcs-knd') ||
+		normalized.includes('kandidat')
+	) {
+		return 'kandidat-karyawan';
+	}
+	if (
+		normalized.includes('@kampus') ||
+		normalized.includes('bcs-mgg') ||
+		normalized.includes('magang') ||
+		normalized.includes('intern')
+	) {
+		return 'kandidat-magang';
+	}
+	return 'kandidat-magang';
+}
