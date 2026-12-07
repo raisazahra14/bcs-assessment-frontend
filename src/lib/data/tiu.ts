@@ -1,0 +1,286 @@
+import type { TiuQuestion } from '$lib/types/assessment';
+
+function svgBox(inner: string): string {
+	return `<svg viewBox="0 0 100 100" class="w-full h-24 text-slate-800 dark:text-slate-100" aria-hidden="true">${inner}</svg>`;
+}
+
+const QUESTION_MARK_SVG = svgBox(
+	`<text x="50" y="64" text-anchor="middle" fill="#6366f1" font-family="monospace" font-weight="800" font-size="44">?</text>`
+);
+
+function buildRotationSet(index: number): TiuQuestion {
+	const baseAngles = [0, 45, 90, 135, 180, 225, 270];
+	const base = baseAngles[index % baseAngles.length];
+	const delta = index % 2 === 0 ? 90 : 45;
+	const a2 = (base + delta) % 360;
+	const b1 = (base + 45) % 360;
+	const b2 = (b1 + delta) % 360;
+	const fillA = index % 3 === 0 ? 'currentColor' : '#6366f1';
+	const fillB = index % 3 === 1 ? '#6366f1' : 'currentColor';
+
+	const arrow = (angle: number, stroke: string, hasDot: boolean) =>
+		svgBox(
+			`<g transform="translate(50 50) rotate(${angle})">
+				<line x1="0" y1="24" x2="0" y2="-20" stroke="${stroke}" stroke-width="5" stroke-linecap="round"/>
+				<polyline points="-13,-7 0,-22 13,-7" fill="none" stroke="${stroke}" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+				${hasDot ? '<circle cx="0" cy="18" r="5" fill="#f59e0b"/>' : '<rect x="-5" y="13" width="10" height="10" fill="#f59e0b"/>'}
+			</g>`
+		);
+
+	const keys: Array<'A' | 'B' | 'C' | 'D' | 'E'> = ['A', 'B', 'C', 'D', 'E'];
+	const correctIdx = index % 5;
+	const distractorAngles = [
+		(b2 + 90) % 360,
+		(b2 + 180) % 360,
+		(b2 + 270) % 360,
+		(b2 + 45) % 360
+	];
+	let dPtr = 0;
+
+	return {
+		index,
+		category: 'Rotasi & Transformasi',
+		prompt: 'Perhatikan perubahan arah dan elemen pada gambar (1) ke (2), lalu terapkan aturan yang sama dari (3) ke (4).',
+		stimuli: [
+			arrow(base, fillA, true),
+			arrow(a2, fillA, false),
+			arrow(b1, fillB, true),
+			QUESTION_MARK_SVG
+		],
+		questionIndex: 3,
+		correctKey: keys[correctIdx],
+		options: keys.map((key, idx) => {
+			if (idx === correctIdx) {
+				return { key, svg: arrow(b2, fillB, false) };
+			}
+			const ang = distractorAngles[dPtr++];
+			const wrongDot = idx % 2 === 0;
+			return { key, svg: arrow(ang, fillB, wrongDot) };
+		})
+	};
+}
+
+function buildPolygonScaleSet(index: number): TiuQuestion {
+	const countBase = (index % 3) + 2;
+	const countNext = countBase + 1;
+	const countSecond = countBase + 2;
+	const countAnswer = countSecond + 1;
+
+	const drawDots = (n: number, shape: 'circle' | 'rect' | 'diamond', filled: boolean) => {
+		const positions: [number, number][] = [
+			[28, 28],
+			[72, 28],
+			[50, 50],
+			[28, 72],
+			[72, 72],
+			[50, 22],
+			[50, 78]
+		];
+		const items = positions
+			.slice(0, Math.min(n, positions.length))
+			.map(([cx, cy]) => {
+				if (shape === 'circle') {
+					return `<circle cx="${cx}" cy="${cy}" r="7.5" fill="${filled ? '#6366f1' : 'none'}" stroke="#6366f1" stroke-width="3"/>`;
+				}
+				if (shape === 'rect') {
+					return `<rect x="${cx - 7}" y="${cy - 7}" width="14" height="14" rx="2" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="3"/>`;
+				}
+				return `<polygon points="${cx},${cy - 9} ${cx + 9},${cy} ${cx},${cy + 9} ${cx - 9},${cy}" fill="${filled ? '#f59e0b' : 'none'}" stroke="#f59e0b" stroke-width="2.5"/>`;
+			})
+			.join('');
+		return svgBox(items);
+	};
+
+	const keys: Array<'A' | 'B' | 'C' | 'D' | 'E'> = ['A', 'B', 'C', 'D', 'E'];
+	const correctIdx = (index + 2) % 5;
+	const wrongConfigs: Array<[number, 'circle' | 'rect' | 'diamond', boolean]> = [
+		[Math.max(1, countAnswer - 1), 'diamond', false],
+		[countAnswer, 'diamond', true],
+		[Math.min(7, countAnswer + 1), 'diamond', false],
+		[countSecond, 'circle', false]
+	];
+	let wPtr = 0;
+
+	return {
+		index,
+		category: 'Penambahan & Inversi Isi',
+		prompt: 'Amati perubahan jumlah elemen dan jenis isian (penuh ke garis luar) pada pasangan gambar berikut.',
+		stimuli: [
+			drawDots(countBase, 'rect', true),
+			drawDots(countNext, 'rect', false),
+			drawDots(countSecond, 'diamond', true),
+			QUESTION_MARK_SVG
+		],
+		questionIndex: 3,
+		correctKey: keys[correctIdx],
+		options: keys.map((key, idx) => {
+			if (idx === correctIdx) {
+				return { key, svg: drawDots(countAnswer, 'diamond', false) };
+			}
+			const [n, sh, fl] = wrongConfigs[wPtr++];
+			return { key, svg: drawDots(n, sh, fl) };
+		})
+	};
+}
+
+function buildMirrorShiftSet(index: number): TiuQuestion {
+	const drawQuad = (corner: 0 | 1 | 2 | 3, innerCircle: boolean, accentRing: boolean) => {
+		const coords: [number, number][] = [
+			[28, 28],
+			[72, 28],
+			[72, 72],
+			[28, 72]
+		];
+		const [cx, cy] = coords[corner];
+		const ring = accentRing
+			? `<circle cx="50" cy="50" r="34" fill="none" stroke="#6366f1" stroke-width="2.5" stroke-dasharray="5 3"/>`
+			: `<rect x="16" y="16" width="68" height="68" rx="10" fill="none" stroke="currentColor" stroke-width="2.5"/>`;
+		const marker = innerCircle
+			? `<circle cx="${cx}" cy="${cy}" r="10" fill="#f59e0b"/>`
+			: `<polygon points="${cx},${cy - 10} ${cx + 10},${cy + 9} ${cx - 10},${cy + 9}" fill="#6366f1"/>`;
+		return svgBox(`${ring}${marker}`);
+	};
+
+	const c1 = (index % 4) as 0 | 1 | 2 | 3;
+	const c2 = ((c1 + 2) % 4) as 0 | 1 | 2 | 3;
+	const c3 = ((c1 + 1) % 4) as 0 | 1 | 2 | 3;
+	const c4 = ((c3 + 2) % 4) as 0 | 1 | 2 | 3;
+
+	const keys: Array<'A' | 'B' | 'C' | 'D' | 'E'> = ['A', 'B', 'C', 'D', 'E'];
+	const correctIdx = (index + 1) % 5;
+	const wrongs: Array<[0 | 1 | 2 | 3, boolean, boolean]> = [
+		[c3, true, true],
+		[((c4 + 1) % 4) as 0 | 1 | 2 | 3, false, true],
+		[c4, true, false],
+		[c1, false, true]
+	];
+	let wPtr = 0;
+
+	return {
+		index,
+		category: 'Pencerminan Diagonal',
+		prompt: 'Perhatikan perpindahan posisi simbol secara diagonal dan perubahan bentuk bingkai luar.',
+		stimuli: [
+			drawQuad(c1, true, false),
+			drawQuad(c2, false, false),
+			drawQuad(c3, true, true),
+			QUESTION_MARK_SVG
+		],
+		questionIndex: 3,
+		correctKey: keys[correctIdx],
+		options: keys.map((key, idx) => {
+			if (idx === correctIdx) {
+				return { key, svg: drawQuad(c4, false, true) };
+			}
+			const [corner, ic, ar] = wrongs[wPtr++];
+			return { key, svg: drawQuad(corner, ic, ar) };
+		})
+	};
+}
+
+const DOT_EXAMPLE_SET: TiuQuestion = {
+	index: 0,
+	isExample: true,
+	category: 'Analogi Kuantitas',
+	prompt: 'Soal contoh: 2 persegi menjadi 4 persegi (dikali dua), maka 3 lingkaran menjadi?',
+	questionIndex: 3,
+	correctKey: 'C',
+	stimuli: [
+		svgBox('<rect x="26" y="42" width="14" height="14" fill="currentColor"/><rect x="60" y="42" width="14" height="14" fill="currentColor"/>'),
+		svgBox('<rect x="26" y="26" width="14" height="14" fill="currentColor"/><rect x="60" y="26" width="14" height="14" fill="currentColor"/><rect x="26" y="60" width="14" height="14" fill="currentColor"/><rect x="60" y="60" width="14" height="14" fill="currentColor"/>'),
+		svgBox('<circle cx="34" cy="36" r="6.5" fill="#6366f1"/><circle cx="66" cy="36" r="6.5" fill="#6366f1"/><circle cx="50" cy="66" r="6.5" fill="#6366f1"/>'),
+		QUESTION_MARK_SVG
+	],
+	options: [
+		{ key: 'A', svg: svgBox('<circle cx="32" cy="32" r="6.5" fill="#6366f1"/><circle cx="68" cy="32" r="6.5" fill="#6366f1"/><circle cx="32" cy="68" r="6.5" fill="#6366f1"/><circle cx="68" cy="68" r="6.5" fill="#6366f1"/>') },
+		{ key: 'B', svg: svgBox('<circle cx="30" cy="30" r="6.5" fill="#6366f1"/><circle cx="70" cy="30" r="6.5" fill="#6366f1"/><circle cx="50" cy="50" r="6.5" fill="#6366f1"/><circle cx="30" cy="70" r="6.5" fill="#6366f1"/><circle cx="70" cy="70" r="6.5" fill="#6366f1"/>') },
+		{ key: 'C', svg: svgBox('<circle cx="50" cy="20" r="6.5" fill="#6366f1"/><circle cx="30" cy="36" r="6.5" fill="#6366f1"/><circle cx="70" cy="36" r="6.5" fill="#6366f1"/><circle cx="30" cy="64" r="6.5" fill="#6366f1"/><circle cx="70" cy="64" r="6.5" fill="#6366f1"/><circle cx="50" cy="80" r="6.5" fill="#6366f1"/>') },
+		{ key: 'D', svg: svgBox('<circle cx="50" cy="26" r="6.5" fill="#6366f1"/><circle cx="28" cy="50" r="6.5" fill="#6366f1"/><circle cx="72" cy="50" r="6.5" fill="#6366f1"/><circle cx="50" cy="74" r="6.5" fill="#6366f1"/>') },
+		{ key: 'E', svg: svgBox('<circle cx="30" cy="28" r="6.5" fill="#6366f1"/><circle cx="70" cy="28" r="6.5" fill="#6366f1"/><circle cx="30" cy="54" r="6.5" fill="#6366f1"/><circle cx="70" cy="54" r="6.5" fill="#6366f1"/><circle cx="50" cy="76" r="6.5" fill="#6366f1"/>') }
+	]
+};
+
+const FIGURATIVE_SET: TiuQuestion = {
+	index: 1,
+	category: 'Analogi Figuratif',
+	prompt: 'Perhatikan transformasi seluruh elemen (ranting, tanda tambah, persegi-belah ketupat, dan kurva) dari gambar (1) ke (2), lalu temukan gambar (3) yang sesuai menuju (4).',
+	questionIndex: 2,
+	correctKey: 'C',
+	stimuli: [
+		svgBox(
+			'<path d="M26 56V26M26 34L16 26M26 42L14 34M26 50L16 44M26 34L36 26M26 42L38 34M26 50L36 44" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>' +
+				'<path d="M72 16V36M62 26H82" stroke="#6366f1" stroke-width="5" stroke-linecap="round"/>' +
+				'<rect x="14" y="64" width="22" height="22" fill="currentColor"/><polygon points="25,64 36,75 25,86 14,75" fill="#f59e0b"/>' +
+				'<path d="M56 56C66 46 84 52 84 66C84 80 68 88 54 82C44 78 46 64 56 56Z" fill="currentColor"/>'
+		),
+		svgBox(
+			'<path d="M26 56V22M26 30L16 24M26 38L14 32M26 46L16 40M26 30L36 24M26 38L38 32M26 46L36 40" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>' +
+				'<rect x="62" y="14" width="24" height="24" fill="#6366f1"/><path d="M74 17V35M65 26H83" stroke="white" stroke-width="3.5" stroke-linecap="round"/>' +
+				'<path d="M54 56C64 46 84 52 84 68C84 82 66 88 52 82C42 78 44 64 54 56Z" fill="none" stroke="currentColor" stroke-width="3.5"/>'
+		),
+		QUESTION_MARK_SVG,
+		svgBox(
+			'<path d="M26 24V54M26 44L16 52M26 38L14 44M26 44L36 52M26 38L38 44" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>' +
+				'<rect x="62" y="14" width="24" height="24" fill="none" stroke="#6366f1" stroke-width="3"/><polygon points="74,17 83,26 74,35 65,26" fill="#6366f1"/>' +
+				'<path d="M54 58C64 48 84 54 84 68C84 82 66 88 52 82C42 78 44 66 54 58Z" fill="none" stroke="currentColor" stroke-width="3"/>'
+		)
+	],
+	options: [
+		{
+			key: 'A',
+			svg: svgBox(
+				'<path d="M26 56V26M26 30L16 24M26 34L36 24" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>' +
+					'<polygon points="74,14 78,24 88,28 78,32 74,42 70,32 60,28 70,24" fill="#6366f1"/>' +
+					'<rect x="14" y="64" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3"/><polygon points="25,67 33,75 25,83 17,75" fill="currentColor"/>' +
+					'<path d="M54 56C64 46 84 52 84 68C84 82 66 88 52 82C42 78 44 64 54 56Z" fill="currentColor"/>'
+			)
+		},
+		{
+			key: 'B',
+			svg: svgBox(
+				'<path d="M26 56V24M26 28L14 22M26 28L38 22M26 34L18 30M26 34L34 30" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>' +
+					'<polygon points="74,14 78,24 88,28 78,32 74,42 70,32 60,28 70,24" fill="#6366f1"/>' +
+					'<rect x="14" y="64" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3"/>' +
+					'<path d="M54 56C64 46 84 52 84 68C84 82 66 88 52 82C42 78 44 64 54 56Z" fill="currentColor"/>'
+			)
+		},
+		{
+			key: 'C',
+			svg: svgBox(
+				'<path d="M26 56V24M26 28L14 22M26 28L38 22" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>' +
+					'<polygon points="74,14 78,24 88,28 78,32 74,42 70,32 60,28 70,24" fill="#6366f1"/>' +
+					'<rect x="14" y="64" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3"/>' +
+					'<path d="M54 56C64 46 84 52 84 68C84 82 66 88 52 82C42 78 44 64 54 56Z" fill="none" stroke="currentColor" stroke-width="3"/>'
+			)
+		},
+		{
+			key: 'D',
+			svg: svgBox(
+				'<path d="M26 24V54M26 44L16 52M26 44L36 52" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>' +
+					'<polygon points="74,14 78,24 88,28 78,32 74,42 70,32 60,28 70,24" fill="#6366f1"/>' +
+					'<rect x="14" y="64" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3"/>' +
+					'<path d="M54 56C64 46 84 52 84 68C84 82 66 88 52 82C42 78 44 64 54 56Z" fill="currentColor"/>'
+			)
+		},
+		{
+			key: 'E',
+			svg: svgBox(
+				'<polygon points="26,14 30,24 40,28 30,32 26,42 22,32 12,28 22,24" fill="#6366f1"/>' +
+					'<path d="M74 56V24M74 28L62 22M74 28L86 22" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>' +
+					'<path d="M18 56C28 46 48 52 48 68C48 82 30 88 16 82C6 78 8 64 18 56Z" fill="currentColor"/>' +
+					'<rect x="64" y="64" width="22" height="22" fill="none" stroke="currentColor" stroke-width="3"/>'
+			)
+		}
+	]
+};
+
+export const TIU_TOTAL_QUESTIONS = 25;
+export const TIU_DURATION_SECONDS = 7 * 60; // 7 Menit
+
+export const TIU_QUESTIONS: TiuQuestion[] = Array.from({ length: TIU_TOTAL_QUESTIONS }, (_, i) => {
+	if (i === 0) return DOT_EXAMPLE_SET;
+	if (i === 1) return FIGURATIVE_SET;
+	if (i % 3 === 2) return buildRotationSet(i);
+	if (i % 3 === 0) return buildPolygonScaleSet(i);
+	return buildMirrorShiftSet(i);
+});

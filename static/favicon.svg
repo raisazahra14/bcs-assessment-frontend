@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="bcsGrad" x1="8" y1="8" x2="56" y2="56" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6366F1"/>
+      <stop offset="100%" stop-color="#9333EA"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="16" fill="url(#bcsGrad)"/>
+  <path d="M22 20H42C44.2091 20 46 21.7909 46 24V44C46 46.2091 44.2091 48 42 48H22C19.7909 48 18 46.2091 18 44V24C18 21.7909 19.7909 20 22 20Z" stroke="white" stroke-width="3" fill="none"/>
+  <path d="M26 16H38V22H26V16Z" fill="white" rx="2"/>
+  <path d="M25 34L30 39L39 29" stroke="white" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

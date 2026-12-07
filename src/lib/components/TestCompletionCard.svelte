@@ -1,0 +1,69 @@
+<script lang="ts">
+	interface Props {
+		testTitle: string;
+		message: string;
+		summaryLabel?: string;
+		summaryValue?: string;
+		backHref?: string;
+		backLabel?: string;
+		onRetry?: () => void;
+	}
+
+	let {
+		testTitle,
+		message,
+		summaryLabel,
+		summaryValue,
+		backHref = '/',
+		backLabel = 'Kembali ke Dashboard Asesmen',
+		onRetry
+	}: Props = $props();
+</script>
+
+<div class="flex-1 flex items-center justify-center p-4 md:p-8">
+	<section class="w-full max-w-xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-8 md:p-10 shadow-xl text-center space-y-6">
+		<div class="w-20 h-20 rounded-3xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto shadow-inner">
+			<span class="material-symbols-outlined text-4xl fill">check_circle</span>
+		</div>
+
+		<div class="space-y-2">
+			<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+				Modul Selesai
+			</span>
+			<h1 class="text-2xl font-black text-slate-900 dark:text-white tracking-tight text-balance">
+				Selamat! Terima kasih telah menyelesaikan {testTitle}
+			</h1>
+			<p class="text-xs md:text-sm text-slate-500 dark:text-slate-400 leading-relaxed max-w-md mx-auto">
+				{message}
+			</p>
+		</div>
+
+		{#if summaryLabel && summaryValue}
+			<div class="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-4 flex items-center justify-between text-xs">
+				<span class="font-bold text-slate-500 dark:text-slate-400">{summaryLabel}</span>
+				<span class="font-mono font-black text-indigo-600 dark:text-indigo-400">{summaryValue}</span>
+			</div>
+		{/if}
+
+		<div class="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+			<a
+				href={backHref}
+				class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-bold shadow-lg shadow-indigo-600/25 transition-all active:scale-95"
+			>
+				<span class="material-symbols-outlined text-base">dashboard</span>
+				<span>{backLabel}</span>
+			</a>
+
+			{#if onRetry}
+				<button
+					type="button"
+					onclick={onRetry}
+					class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-all cursor-pointer"
+				>
+					<span class="material-symbols-outlined text-base">replay</span>
+					<span>Ulangi Simulasi</span>
+				</button>
+			{/if}
+		</div>
+	</section>
+</div>
