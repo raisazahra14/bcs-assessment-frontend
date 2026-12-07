@@ -42,7 +42,7 @@
 		setTimeout(() => {
 			assessment.login(username);
 			isSubmitting = false;
-			goto('/');
+			goto(assessment.hasAgreedGuidelines ? '/' : '/panduan');
 		}, 350);
 	}
 </script>

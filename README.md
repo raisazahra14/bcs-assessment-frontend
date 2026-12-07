@@ -12,6 +12,8 @@ Portal asesmen psikotes dan seleksi karir **PT Buana Centra Swakarsa (BCS)** yan
 
 ## Daftar Route Utama
 
+> **Alur Masuk Asesmen:** Saat pertama kali membuka `http://localhost:5175/`, sistem otomatis mengarahkan peserta ke `/panduan` terlebih dahulu. Setelah mencentang persetujuan dan klik **Setuju dan Lanjutkan**, peserta masuk ke **Beranda / Dashboard Asesmen** (`/`).
+
 - `/` — **Dashboard Asesmen Peserta** (Switcher kategori `Karyawan` / `Kandidat — Karyawan` / `Kandidat — Magang`, Step 1 Verifikasi Data Diri, Step 2 Paket Soal, Step 3 Scoring & Pengiriman Hasil)
 - `/panduan` — **Panduan & Persetujuan** (Tab Peringatan UU ITE, Kesiapan Perangkat & Akun, Tata Tertib, Persetujuan)
 - `/login` — **Login Peserta** (Username, Password, Verifikasi Captcha 6-digit + helper demo)

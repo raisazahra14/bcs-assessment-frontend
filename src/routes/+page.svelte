@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { ALL_TEST_CATALOG, PARTICIPANT_CONFIGS } from '$lib/data/participants';
+	import { goto } from '$app/navigation';
+	import { ALL_TEST_CATALOG } from '$lib/data/participants';
 	import { assessment } from '$lib/stores/assessment.svelte';
 	import type { ParticipantType, SubmissionRecord } from '$lib/types/assessment';
 
@@ -37,6 +38,11 @@
 		submissionModal = rec;
 	}
 
+	function handleResetDemo() {
+		assessment.resetDemo();
+		goto('/panduan');
+	}
+
 	function formatDateTime(iso?: string): string {
 		if (!iso) return '-';
 		try {
@@ -56,6 +62,7 @@
 	<title>Dashboard Asesmen | BCS Assessment</title>
 </svelte:head>
 
+{#if assessment.hasAgreedGuidelines}
 <div class="space-y-6">
 	<!-- WELCOME HERO BANNER (Harmonized with bcs-academy-frontend) -->
 	<section class="relative rounded-3xl p-6 md:p-8 bg-gradient-to-r from-indigo-900 via-indigo-950 to-purple-950 border border-indigo-800/40 shadow-xl overflow-hidden">
@@ -93,28 +100,6 @@
 		</div>
 	</section>
 
-	<!-- GUIDELINE REMINDER BANNER -->
-	{#if !assessment.hasAgreedGuidelines}
-		<div class="rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-			<div class="flex items-start gap-3">
-				<span class="material-symbols-outlined text-amber-600 dark:text-amber-400 text-xl mt-0.5 shrink-0">info</span>
-				<div class="text-xs leading-relaxed">
-					<p class="font-bold text-amber-900 dark:text-amber-200">Panduan & Ketentuan Asesmen Belum Disetujui</p>
-					<p class="text-amber-800/90 dark:text-amber-300/80 mt-0.5">
-						Pastikan Anda telah membaca ketentuan perangkat, tata tertib webcam, dan peringatan UU ITE sebelum memulai modul tes.
-					</p>
-				</div>
-			</div>
-			<a
-				href="/panduan"
-				class="shrink-0 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold transition-all shadow-sm"
-			>
-				<span class="material-symbols-outlined text-base">policy</span>
-				<span>Baca & Setujui Panduan</span>
-			</a>
-		</div>
-	{/if}
-
 	<!-- PARTICIPANT SWITCHER & RESET BAR -->
 	<div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-1">
 		<div>
@@ -139,8 +124,8 @@
 
 			<button
 				type="button"
-				onclick={() => assessment.resetDemo()}
-				title="Reset progres simulasi ke kondisi awal"
+				onclick={handleResetDemo}
+				title="Reset progres simulasi dan kembali ke halaman panduan"
 				class="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
 			>
 				<span class="material-symbols-outlined text-base">restart_alt</span>
@@ -427,6 +412,28 @@
 		{/if}
 	</section>
 </div>
+{:else}
+	<div class="min-h-[60vh] flex items-center justify-center p-4">
+		<div class="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 text-center space-y-4 shadow-lg">
+			<div class="w-16 h-16 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto">
+				<span class="material-symbols-outlined text-3xl">policy</span>
+			</div>
+			<h1 class="text-lg font-black text-slate-900 dark:text-white tracking-tight">
+				Mengarahkan ke Halaman Panduan...
+			</h1>
+			<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+				Anda perlu membaca dan menyetujui panduan serta ketentuan asesmen terlebih dahulu sebelum masuk ke Dashboard Asesmen.
+			</p>
+			<a
+				href="/panduan"
+				class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md transition-all"
+			>
+				<span>Buka Halaman Panduan</span>
+				<span class="material-symbols-outlined text-base">arrow_forward</span>
+			</a>
+		</div>
+	</div>
+{/if}
 
 <!-- SUBMISSION RECEIPT MODAL -->
 {#if submissionModal}

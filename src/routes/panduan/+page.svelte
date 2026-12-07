@@ -13,7 +13,10 @@
 		}
 		errorMsg = '';
 		assessment.agreeGuidelines();
-		goto(assessment.isLoggedIn ? '/' : '/login');
+		if (!assessment.isLoggedIn) {
+			assessment.login(assessment.username);
+		}
+		goto('/');
 	}
 </script>
 
@@ -24,6 +27,11 @@
 <div class="max-w-4xl mx-auto space-y-6">
 	<!-- Header -->
 	<div class="text-center space-y-3">
+		<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+			<span class="material-symbols-outlined text-sm">looks_one</span>
+			<span>Langkah 1: Baca & Setujui Panduan → Langkah 2: Dashboard Asesmen</span>
+		</div>
+		<br />
 		<div class="inline-flex items-center gap-3 px-4 py-2 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm">
 			<img src="/bcs-logo.png" alt="BCS Logistics" class="h-6 w-auto object-contain" />
 			<span class="h-4 w-px bg-slate-200 dark:bg-slate-700"></span>
