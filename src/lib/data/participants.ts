@@ -19,7 +19,7 @@ export const ALL_TEST_CATALOG: Record<TestId, TestModuleMeta> = {
 		code: 'T002',
 		name: 'Personality',
 		shortName: 'Personality Test',
-		duration: '25 Menit',
+		duration: 'Tanpa Batas Waktu',
 		itemsLabel: '90 Pernyataan',
 		totalItems: 90,
 		desc: 'Memetakan gaya kerja, kepemimpinan, inisiatif, dan preferensi peran dalam tim.',
@@ -182,19 +182,19 @@ export function resolveParticipantTypeByAccount(identifier: string): Participant
 		return 'karyawan';
 	}
 	if (
-		normalized === 'raka.pratama@email.com' ||
-		normalized.includes('bcs-knd') ||
-		normalized.includes('kandidat')
-	) {
-		return 'kandidat-karyawan';
-	}
-	if (
 		normalized.includes('@kampus') ||
 		normalized.includes('bcs-mgg') ||
 		normalized.includes('magang') ||
 		normalized.includes('intern')
 	) {
 		return 'kandidat-magang';
+	}
+	if (
+		normalized === 'raka.pratama@email.com' ||
+		normalized.includes('bcs-knd') ||
+		normalized.includes('kandidat')
+	) {
+		return 'kandidat-karyawan';
 	}
 	return 'kandidat-magang';
 }

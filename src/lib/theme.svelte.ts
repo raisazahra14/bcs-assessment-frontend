@@ -1,17 +1,27 @@
 import { browser } from '$app/environment';
 
 class ThemeState {
-	current = $state<'dark' | 'light'>('dark');
+	current = $state<'dark' | 'light'>('light');
 
 	constructor() {
 		if (browser) {
 			const saved = localStorage.getItem('theme') as 'dark' | 'light' | null;
 			if (saved === 'light' || saved === 'dark') {
 				this.current = saved;
+			} else if (document.documentElement.classList.contains('dark')) {
+				this.current = 'dark';
 			} else {
 				this.current = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 			}
 			this.apply();
+
+			const mq = window.matchMedia('(prefers-color-scheme: dark)');
+			mq.addEventListener('change', (e) => {
+				if (!localStorage.getItem('theme')) {
+					this.current = e.matches ? 'dark' : 'light';
+					this.apply();
+				}
+			});
 		}
 	}
 

@@ -4,6 +4,14 @@
 	import TestCompletionCard from '$lib/components/TestCompletionCard.svelte';
 	import { TBC_DURATION_SECONDS, TBC_QUESTIONS } from '$lib/data/tbc';
 	import { assessment } from '$lib/stores/assessment.svelte';
+	import {
+		attachBeforeUnloadGuard,
+		computeRemainingSeconds,
+		createDeadlineTimestamp,
+		readExamAutosave,
+		startWallClockTicker,
+		writeExamAutosave
+	} from '$lib/utils/exam';
 
 	type Stage = 'intro' | 'running' | 'completed';
 
@@ -11,58 +19,96 @@
 	let activeIndex = $state(0);
 	let answers = $state<Record<number, 'A' | 'B' | 'C' | 'D'>>({});
 	let secondsLeft = $state(TBC_DURATION_SECONDS);
+	let endsAt: number | null = null;
 
 	const currentQ = $derived(TBC_QUESTIONS[activeIndex]);
 	const answeredCount = $derived(Object.keys(answers).length);
 
 	onMount(() => {
-		try {
-			const saved = sessionStorage.getItem('bcs_tbc_autosave');
-			if (saved) {
-				const parsed = JSON.parse(saved);
-				if (parsed.answers && typeof parsed.answers === 'object') {
-					answers = parsed.answers;
+		const parsed = readExamAutosave<{
+			stage: Stage;
+			endsAt: number | null;
+			activeIndex: number;
+			answers: Record<number, 'A' | 'B' | 'C' | 'D'>;
+		}>('bcs_tbc_autosave');
+		if (parsed) {
+			if (parsed.answers && typeof parsed.answers === 'object') {
+				answers = parsed.answers;
+			}
+			if (typeof parsed.activeIndex === 'number') {
+				activeIndex = Math.min(TBC_QUESTIONS.length - 1, Math.max(0, parsed.activeIndex));
+			}
+			if (typeof parsed.endsAt === 'number' && Number.isFinite(parsed.endsAt)) {
+				const savedEndsAt: number = parsed.endsAt;
+				endsAt = savedEndsAt;
+				secondsLeft = computeRemainingSeconds(savedEndsAt);
+			}
+			if (parsed.stage === 'completed') {
+				stage = 'completed';
+			} else if (parsed.stage === 'running') {
+				if (endsAt === null) {
+					endsAt = createDeadlineTimestamp(TBC_DURATION_SECONDS);
+					secondsLeft = TBC_DURATION_SECONDS;
 				}
-				if (typeof parsed.activeIndex === 'number') {
-					activeIndex = Math.min(TBC_QUESTIONS.length - 1, Math.max(0, parsed.activeIndex));
+				if (secondsLeft <= 0) {
+					finishTest();
+				} else {
+					stage = 'running';
+					persistAutosave();
 				}
 			}
-		} catch {
-			// Ignore invalid autosave
+		}
+		if (assessment.isTestCompleted('tbc')) {
+			stage = 'completed';
 		}
 	});
 
 	$effect(() => {
 		if (stage !== 'running') return;
-		const id = setInterval(() => {
-			if (secondsLeft > 1) {
-				secondsLeft -= 1;
-			} else {
-				secondsLeft = 0;
-				finishTest();
-			}
-		}, 1000);
-		return () => clearInterval(id);
+		return startWallClockTicker(
+			() => endsAt,
+			(rem) => {
+				secondsLeft = rem;
+			},
+			finishTest
+		);
+	});
+
+	$effect(() => {
+		if (stage !== 'running') return;
+		return attachBeforeUnloadGuard(() => stage === 'running');
 	});
 
 	function persistAutosave() {
-		try {
-			sessionStorage.setItem(
-				'bcs_tbc_autosave',
-				JSON.stringify({ activeIndex, answers, updatedAt: Date.now() })
-			);
-		} catch {
-			// Ignore
-		}
+		writeExamAutosave('bcs_tbc_autosave', {
+			stage,
+			endsAt,
+			activeIndex,
+			answers,
+			updatedAt: Date.now()
+		});
 	}
 
 	function startTest() {
+		if (assessment.isTestCompleted('tbc')) {
+			stage = 'completed';
+			return;
+		}
+		if (endsAt === null) {
+			endsAt = createDeadlineTimestamp(TBC_DURATION_SECONDS);
+		}
+		secondsLeft = computeRemainingSeconds(endsAt);
+		if (secondsLeft <= 0) {
+			finishTest();
+			return;
+		}
 		stage = 'running';
 		assessment.setTestProgress('tbc', {
 			status: 'in_progress',
 			answeredCount,
 			totalCount: TBC_QUESTIONS.length
 		});
+		persistAutosave();
 	}
 
 	function selectOption(optKey: 'A' | 'B' | 'C' | 'D') {
@@ -87,18 +133,6 @@
 			`${count}/${TBC_QUESTIONS.length} soal kompetensi terjawab`
 		);
 	}
-
-	function retryTest() {
-		answers = {};
-		activeIndex = 0;
-		secondsLeft = TBC_DURATION_SECONDS;
-		try {
-			sessionStorage.removeItem('bcs_tbc_autosave');
-		} catch {
-			// Ignore
-		}
-		stage = 'intro';
-	}
 </script>
 
 <svelte:head>
@@ -109,17 +143,17 @@
 	{#if stage === 'intro'}
 		<TestHeader title="Tes Bidang & Kompetensi (TBC*)" subtitle="Kompetensi Operasional Logistik, WMS & HSE" exitHref="/" />
 
-		<main class="flex-1 max-w-4xl w-full mx-auto px-4 md:px-8 py-10 flex items-center">
-			<section class="w-full bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-8 shadow-xl space-y-6">
-				<div class="flex items-center gap-4">
-					<div class="w-14 h-14 rounded-2xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center shrink-0">
-						<span class="material-symbols-outlined text-3xl">local_shipping</span>
+		<main class="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-4 md:px-8 py-6 sm:py-10 flex items-center">
+			<section class="w-full bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 sm:p-8 shadow-xl space-y-5 sm:space-y-6">
+				<div class="flex items-start sm:items-center gap-3 sm:gap-4">
+					<div class="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-indigo-100 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center shrink-0">
+						<span class="material-symbols-outlined text-2xl sm:text-3xl">local_shipping</span>
 					</div>
 					<div>
 						<span class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
 							10 Soal • 20 Menit
 						</span>
-						<h1 class="text-2xl font-black text-slate-900 dark:text-white tracking-tight mt-1">
+						<h1 class="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight mt-1">
 							Tes Bidang & Kompetensi (TBC*)
 						</h1>
 					</div>
@@ -159,17 +193,20 @@
 			progressBadge="{answeredCount} / {TBC_QUESTIONS.length} Terjawab"
 			showFinish={true}
 			onFinish={finishTest}
+			{answeredCount}
+			totalCount={TBC_QUESTIONS.length}
+			itemUnit="soal"
 			exitHref="/"
 		/>
 
-		<main class="flex-1 max-w-6xl w-full mx-auto px-4 md:px-8 py-6">
-			<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-				<section class="lg:col-span-8 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-6">
-					<div class="flex items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-						<h1 class="text-lg font-black text-slate-900 dark:text-white">
+		<main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 md:px-8 py-4 sm:py-6">
+			<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
+				<section class="lg:col-span-8 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4 sm:space-y-6">
+					<div class="flex flex-wrap items-center justify-between gap-2 sm:gap-3 pb-3.5 sm:pb-4 border-b border-slate-100 dark:border-slate-800">
+						<h1 class="text-base sm:text-lg font-black text-slate-900 dark:text-white">
 							Soal Nomor {activeIndex + 1} dari {TBC_QUESTIONS.length}
 						</h1>
-						<span class="px-3 py-1 rounded-xl text-[11px] font-black bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+						<span class="px-3 py-1 rounded-xl text-[11px] font-black bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 shrink-0">
 							{currentQ.category}
 						</span>
 					</div>
@@ -178,7 +215,7 @@
 						{currentQ.question}
 					</p>
 
-					<div class="space-y-3" role="radiogroup" aria-label="Pilihan jawaban TBC">
+					<div class="space-y-2.5 sm:space-y-3" role="radiogroup" aria-label="Pilihan jawaban TBC">
 						{#each currentQ.options as opt}
 							{@const isSelected = answers[currentQ.id] === opt.key}
 							<button
@@ -186,7 +223,7 @@
 								role="radio"
 								aria-checked={isSelected}
 								onclick={() => selectOption(opt.key)}
-								class="w-full text-left rounded-2xl border p-4 flex items-start gap-3 transition-all cursor-pointer {isSelected ? 'border-2 border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/50 shadow-sm' : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 hover:border-indigo-300 dark:hover:border-slate-700'}"
+								class="w-full text-left rounded-2xl border p-3.5 sm:p-4 flex items-start gap-3 transition-all cursor-pointer {isSelected ? 'border-2 border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/50 shadow-sm' : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 hover:border-indigo-300 dark:hover:border-slate-700'}"
 							>
 								<span class="w-7 h-7 rounded-xl font-mono text-xs font-black flex items-center justify-center shrink-0 {isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'}">
 									{opt.key}
@@ -198,12 +235,12 @@
 						{/each}
 					</div>
 
-					<div class="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+					<div class="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 sm:gap-3">
 						<button
 							type="button"
 							disabled={activeIndex === 0}
 							onclick={() => (activeIndex = Math.max(0, activeIndex - 1))}
-							class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-bold cursor-pointer"
+							class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold cursor-pointer"
 						>
 							<span class="material-symbols-outlined text-base">arrow_back</span>
 							<span>Sebelumnya</span>
@@ -213,7 +250,7 @@
 							<button
 								type="button"
 								onclick={() => (activeIndex += 1)}
-								class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md cursor-pointer"
+								class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] sm:text-xs font-bold shadow-md cursor-pointer"
 							>
 								<span>Berikutnya</span>
 								<span class="material-symbols-outlined text-base">arrow_forward</span>
@@ -222,7 +259,7 @@
 							<button
 								type="button"
 								onclick={finishTest}
-								class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-black shadow-md cursor-pointer"
+								class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-[11px] sm:text-xs font-black shadow-md cursor-pointer"
 							>
 								<span class="material-symbols-outlined text-base">check_circle</span>
 								<span>Selesaikan Tes</span>
@@ -231,9 +268,9 @@
 					</div>
 				</section>
 
-				<aside class="lg:col-span-4 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 shadow-sm space-y-4">
+				<aside class="lg:col-span-4 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-sm space-y-4">
 					<h2 class="text-sm font-black text-slate-900 dark:text-white">Daftar Soal Kompetensi</h2>
-					<div class="grid grid-cols-5 gap-2">
+					<div class="grid grid-cols-5 gap-1.5 sm:gap-2">
 						{#each TBC_QUESTIONS as q, idx}
 							{@const ans = answers[q.id]}
 							{@const isAct = idx === activeIndex}
@@ -255,8 +292,7 @@
 			testTitle="Tes Bidang & Kompetensi (TBC*)"
 			message="Seluruh jawaban Anda telah tercatat dengan aman di sistem BCS Assessment PT Buana Centra Swakarsa untuk proses scoring kompetensi berikutnya."
 			summaryLabel="Total Soal Terjawab"
-			summaryValue="{answeredCount} / {TBC_QUESTIONS.length} Soal"
-			onRetry={retryTest}
+			summaryValue="{Math.max(answeredCount, assessment.getTestProgress('tbc').answeredCount)} / {TBC_QUESTIONS.length} Soal"
 		/>
 	{/if}
 </div>

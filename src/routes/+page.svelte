@@ -25,7 +25,8 @@
 	}
 
 	function handleSubmitAssessment() {
-		if (!isAllDone) return;
+		if (!isAllDone || activeSubmission) return;
+		showProfileEditor = false;
 		const rec = assessment.submitAssessment(assessment.participantType);
 		submissionModal = rec;
 	}
@@ -60,10 +61,17 @@
 
 		<div class="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
 			<div class="space-y-2">
-				<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-xs font-bold uppercase tracking-wider">
-					<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-					<span>Sesi Asesmen Aktif</span>
-				</div>
+				{#if activeSubmission}
+					<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-xs font-bold uppercase tracking-wider">
+						<span class="material-symbols-outlined text-sm">lock</span>
+						<span>Asesmen Terkirim & Terkunci</span>
+					</div>
+				{:else}
+					<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-xs font-bold uppercase tracking-wider">
+						<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+						<span>Sesi Asesmen Aktif</span>
+					</div>
+				{/if}
 				<h1 class="text-2xl md:text-3xl font-black text-white tracking-tight">
 					Selamat Datang, {assessment.candidateName}!
 				</h1>
@@ -123,17 +131,24 @@
 				</div>
 			</div>
 
-			<button
-				type="button"
-				onclick={() => (showProfileEditor = !showProfileEditor)}
-				class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-all cursor-pointer self-start sm:self-auto"
-			>
-				<span class="material-symbols-outlined text-base">{showProfileEditor ? 'expand_less' : 'edit'}</span>
-				<span>{showProfileEditor ? 'Tutup Form Data Diri' : 'Periksa / Ubah Data Diri'}</span>
-			</button>
+			{#if activeSubmission}
+				<span class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-xs font-bold self-start sm:self-auto">
+					<span class="material-symbols-outlined text-base">lock</span>
+					<span>Data Terkunci</span>
+				</span>
+			{:else}
+				<button
+					type="button"
+					onclick={() => (showProfileEditor = !showProfileEditor)}
+					class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-all cursor-pointer self-start sm:self-auto"
+				>
+					<span class="material-symbols-outlined text-base">{showProfileEditor ? 'expand_less' : 'edit'}</span>
+					<span>{showProfileEditor ? 'Tutup Form Data Diri' : 'Periksa / Ubah Data Diri'}</span>
+				</button>
+			{/if}
 		</div>
 
-		{#if !showProfileEditor}
+		{#if !showProfileEditor || activeSubmission}
 			<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
 				{#each profileFields.slice(0, 4) as field}
 					<div class="px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800/80">
@@ -221,7 +236,7 @@
 				{@const isDone = prog.status === 'completed'}
 				{@const isInProgress = prog.status === 'in_progress'}
 				{@const itemPercent = prog.totalCount > 0 ? Math.min(100, Math.round((prog.answeredCount / prog.totalCount) * 100)) : 0}
-				<article class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 shadow-sm hover:shadow-md hover:border-slate-300 dark:hover:border-slate-700 flex flex-col justify-between transition-all duration-200">
+				<article class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 shadow-sm flex flex-col justify-between transition-all duration-200 {activeSubmission ? 'opacity-95' : 'hover:shadow-md hover:border-slate-300 dark:hover:border-slate-700'}">
 					<div>
 						<!-- Top Badges -->
 						<div class="flex items-center justify-between gap-2 mb-3">
@@ -229,7 +244,12 @@
 								{test.code ? `TES 0${idx + 1} • ${test.code}` : `TES 0${idx + 1}`}
 							</span>
 
-							{#if isDone}
+							{#if activeSubmission}
+								<span class="px-2.5 py-1 rounded-xl text-[10px] font-black bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
+									<span class="material-symbols-outlined text-xs">lock</span>
+									<span>Terkunci</span>
+								</span>
+							{:else if isDone}
 								<span class="px-2.5 py-1 rounded-xl text-[10px] font-black bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center gap-1">
 									<span class="material-symbols-outlined text-xs">check_circle</span>
 									<span>Selesai</span>
@@ -282,14 +302,24 @@
 
 					<!-- Action Footer -->
 					<div class="pt-3 border-t border-slate-100 dark:border-slate-800/80">
-						{#if isDone}
-							<a
-								href={test.route}
-								class="w-full bg-slate-800 hover:bg-slate-700 text-white py-2.5 px-4 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-sm"
+						{#if activeSubmission}
+							<button
+								type="button"
+								disabled
+								class="w-full bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 border border-slate-200/80 dark:border-slate-700/80 py-2.5 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-not-allowed"
 							>
-								<span class="material-symbols-outlined text-sm">visibility</span>
-								<span>Tinjau / Ulangi Tes</span>
-							</a>
+								<span class="material-symbols-outlined text-sm">lock</span>
+								<span>Tes Terkunci</span>
+							</button>
+						{:else if isDone}
+							<button
+								type="button"
+								disabled
+								class="w-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/70 py-2.5 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-not-allowed"
+							>
+								<span class="material-symbols-outlined text-sm">lock</span>
+								<span>Modul Selesai & Terkunci</span>
+							</button>
 						{:else}
 							<a
 								href={test.route}

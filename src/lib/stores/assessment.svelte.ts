@@ -171,6 +171,14 @@ class AssessmentStore {
 		return this.submittedByParticipant[this.participantType];
 	}
 
+	get isSubmitted(): boolean {
+		return Boolean(this.activeSubmission);
+	}
+
+	isSubmittedFor(type: ParticipantType = this.participantType): boolean {
+		return Boolean(this.submittedByParticipant[type]);
+	}
+
 	getCandidateName(type: ParticipantType = this.participantType): string {
 		const fields = this.getProfileFields(type);
 		const nameField = fields.find((f) => f.label === 'Nama Lengkap');
@@ -187,6 +195,7 @@ class AssessmentStore {
 	}
 
 	updateProfileField(type: ParticipantType, label: string, value: string) {
+		if (this.submittedByParticipant[type]) return;
 		this.profileOverrides = {
 			...this.profileOverrides,
 			[type]: {
@@ -239,11 +248,16 @@ class AssessmentStore {
 		};
 	}
 
+	isTestCompleted(testId: TestId, type: ParticipantType = this.participantType): boolean {
+		return this.getTestProgress(testId, type).status === 'completed';
+	}
+
 	setTestProgress(
 		testId: TestId,
 		record: Partial<TestProgressRecord>,
 		type: ParticipantType = this.participantType
 	) {
+		if (this.submittedByParticipant[type] || this.isTestCompleted(testId, type)) return;
 		const current = this.getTestProgress(testId, type);
 		const updated: TestProgressRecord = {
 			...current,
@@ -267,6 +281,7 @@ class AssessmentStore {
 		summary?: string,
 		type: ParticipantType = this.participantType
 	) {
+		if (this.submittedByParticipant[type] || this.isTestCompleted(testId, type)) return;
 		const now = new Date().toISOString();
 		this.setTestProgress(
 			testId,
@@ -287,6 +302,8 @@ class AssessmentStore {
 	}
 
 	submitAssessment(type: ParticipantType = this.participantType): SubmissionRecord {
+		const existing = this.submittedByParticipant[type];
+		if (existing) return existing;
 		const config = PARTICIPANT_CONFIGS[type];
 		const receiptRandom = Math.floor(1000 + Math.random() * 9000);
 		const record: SubmissionRecord = {

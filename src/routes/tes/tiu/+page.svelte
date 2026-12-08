@@ -2,8 +2,17 @@
 	import { onMount } from 'svelte';
 	import TestHeader from '$lib/components/TestHeader.svelte';
 	import TestCompletionCard from '$lib/components/TestCompletionCard.svelte';
+	import SafeSvg from '$lib/components/SafeSvg.svelte';
 	import { TIU_DURATION_SECONDS, TIU_QUESTIONS, TIU_TOTAL_QUESTIONS } from '$lib/data/tiu';
 	import { assessment } from '$lib/stores/assessment.svelte';
+	import {
+		attachBeforeUnloadGuard,
+		computeRemainingSeconds,
+		createDeadlineTimestamp,
+		readExamAutosave,
+		startWallClockTicker,
+		writeExamAutosave
+	} from '$lib/utils/exam';
 
 	type Stage = 'intro' | 'running' | 'completed';
 
@@ -11,58 +20,96 @@
 	let activeIndex = $state(0);
 	let answers = $state<Record<number, 'A' | 'B' | 'C' | 'D' | 'E'>>({});
 	let secondsLeft = $state(TIU_DURATION_SECONDS);
+	let endsAt: number | null = null;
 
 	const currentQ = $derived(TIU_QUESTIONS[activeIndex]);
 	const answeredCount = $derived(Object.keys(answers).length);
 
 	onMount(() => {
-		try {
-			const saved = sessionStorage.getItem('bcs_tiu_autosave');
-			if (saved) {
-				const parsed = JSON.parse(saved);
-				if (parsed.answers && typeof parsed.answers === 'object') {
-					answers = parsed.answers;
+		const parsed = readExamAutosave<{
+			stage: Stage;
+			endsAt: number | null;
+			activeIndex: number;
+			answers: Record<number, 'A' | 'B' | 'C' | 'D' | 'E'>;
+		}>('bcs_tiu_autosave');
+		if (parsed) {
+			if (parsed.answers && typeof parsed.answers === 'object') {
+				answers = parsed.answers;
+			}
+			if (typeof parsed.activeIndex === 'number') {
+				activeIndex = Math.min(TIU_TOTAL_QUESTIONS - 1, Math.max(0, parsed.activeIndex));
+			}
+			if (typeof parsed.endsAt === 'number' && Number.isFinite(parsed.endsAt)) {
+				const savedEndsAt: number = parsed.endsAt;
+				endsAt = savedEndsAt;
+				secondsLeft = computeRemainingSeconds(savedEndsAt);
+			}
+			if (parsed.stage === 'completed') {
+				stage = 'completed';
+			} else if (parsed.stage === 'running') {
+				if (endsAt === null) {
+					endsAt = createDeadlineTimestamp(TIU_DURATION_SECONDS);
+					secondsLeft = TIU_DURATION_SECONDS;
 				}
-				if (typeof parsed.activeIndex === 'number') {
-					activeIndex = Math.min(TIU_TOTAL_QUESTIONS - 1, Math.max(0, parsed.activeIndex));
+				if (secondsLeft <= 0) {
+					finishTest();
+				} else {
+					stage = 'running';
+					persistAutosave();
 				}
 			}
-		} catch {
-			// Ignore invalid sessionStorage data
+		}
+		if (assessment.isTestCompleted('tiu')) {
+			stage = 'completed';
 		}
 	});
 
 	$effect(() => {
 		if (stage !== 'running') return;
-		const id = setInterval(() => {
-			if (secondsLeft > 1) {
-				secondsLeft -= 1;
-			} else {
-				secondsLeft = 0;
-				finishTest();
-			}
-		}, 1000);
-		return () => clearInterval(id);
+		return startWallClockTicker(
+			() => endsAt,
+			(rem) => {
+				secondsLeft = rem;
+			},
+			finishTest
+		);
+	});
+
+	$effect(() => {
+		if (stage !== 'running') return;
+		return attachBeforeUnloadGuard(() => stage === 'running');
 	});
 
 	function persistAutosave() {
-		try {
-			sessionStorage.setItem(
-				'bcs_tiu_autosave',
-				JSON.stringify({ activeIndex, answers, updatedAt: Date.now() })
-			);
-		} catch {
-			// Ignore quota errors
-		}
+		writeExamAutosave('bcs_tiu_autosave', {
+			stage,
+			endsAt,
+			activeIndex,
+			answers,
+			updatedAt: Date.now()
+		});
 	}
 
 	function startTest() {
+		if (assessment.isTestCompleted('tiu')) {
+			stage = 'completed';
+			return;
+		}
+		if (endsAt === null) {
+			endsAt = createDeadlineTimestamp(TIU_DURATION_SECONDS);
+		}
+		secondsLeft = computeRemainingSeconds(endsAt);
+		if (secondsLeft <= 0) {
+			finishTest();
+			return;
+		}
 		stage = 'running';
 		assessment.setTestProgress('tiu', {
 			status: 'in_progress',
 			answeredCount,
 			totalCount: TIU_TOTAL_QUESTIONS
 		});
+		persistAutosave();
 	}
 
 	function selectOption(optKey: 'A' | 'B' | 'C' | 'D' | 'E') {
@@ -86,18 +133,6 @@
 			`${Object.keys(answers).length}/${TIU_TOTAL_QUESTIONS} soal terjawab`
 		);
 	}
-
-	function retryTest() {
-		answers = {};
-		activeIndex = 0;
-		secondsLeft = TIU_DURATION_SECONDS;
-		try {
-			sessionStorage.removeItem('bcs_tiu_autosave');
-		} catch {
-			// Ignore
-		}
-		stage = 'intro';
-	}
 </script>
 
 <svelte:head>
@@ -108,7 +143,7 @@
 	{#if stage === 'intro'}
 		<TestHeader title="Cognitive" subtitle="Petunjuk & Contoh Soal" exitHref="/" />
 
-		<main class="flex-1 max-w-6xl w-full mx-auto px-4 md:px-8 py-8 md:py-12 flex items-center">
+		<main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 md:px-8 py-6 md:py-12 flex items-center">
 			<div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
 				<!-- Left: TIU Analogy Board Illustration -->
 				<div class="lg:col-span-6 flex items-center justify-center">
@@ -211,38 +246,41 @@
 			progressBadge="{answeredCount} / {TIU_TOTAL_QUESTIONS} Terjawab"
 			showFinish={true}
 			onFinish={finishTest}
+			{answeredCount}
+			totalCount={TIU_TOTAL_QUESTIONS}
+			itemUnit="soal"
 			exitHref="/"
 		/>
 
-		<main class="flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-6">
-			<div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+		<main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-4 md:px-8 py-4 sm:py-6">
+			<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
 				<!-- Left Main Question Card -->
-				<section aria-label="Area soal Cognitive" class="lg:col-span-8 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-6">
+				<section aria-label="Area soal Cognitive" class="lg:col-span-8 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4 sm:space-y-6">
 					<!-- Header -->
-					<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+					<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 pb-3.5 sm:pb-4 border-b border-slate-100 dark:border-slate-800">
 						<div>
-							<h1 class="text-lg font-black text-slate-900 dark:text-white tracking-tight">
+							<h1 class="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-tight">
 								{currentQ.isExample ? 'Soal Nomor 1 (Contoh)' : `Soal Nomor ${activeIndex + 1} (PG)`}
 							</h1>
 							<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
 								{currentQ.prompt}
 							</p>
 						</div>
-						<span class="shrink-0 px-3 py-1 rounded-xl text-[11px] font-black bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+						<span class="self-start sm:self-auto shrink-0 px-3 py-1 rounded-xl text-[11px] font-black bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
 							{currentQ.category}
 						</span>
 					</div>
 
 					<!-- Stimulus Row (1) -> (2) = (3) -> (4) -->
-					<div class="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-4">
-						<div class="grid grid-cols-2 sm:grid-cols-4 gap-3 items-center">
+					<div class="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2.5 sm:p-4">
+						<div class="grid grid-cols-4 gap-1.5 sm:gap-3 items-center">
 							{#each currentQ.stimuli as figSvg, sIdx}
 								{@const isTarget = sIdx === currentQ.questionIndex}
-								<div class="flex flex-col items-center gap-1.5">
-									<div class="w-full rounded-2xl border-2 p-2.5 flex items-center justify-center {isTarget ? 'border-dashed border-amber-500 bg-amber-50/70 dark:bg-amber-950/30' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'}">
-										{@html figSvg}
+								<div class="flex flex-col items-center gap-1 sm:gap-1.5">
+									<div class="w-full rounded-xl sm:rounded-2xl border-2 p-1.5 sm:p-2.5 flex items-center justify-center [&_svg]:h-14 sm:[&_svg]:h-24 {isTarget ? 'border-dashed border-amber-500 bg-amber-50/70 dark:bg-amber-950/30' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'}">
+										<SafeSvg svg={figSvg} />
 									</div>
-									<span class="font-mono text-xs font-black text-slate-600 dark:text-slate-300">
+									<span class="font-mono text-[11px] sm:text-xs font-black text-slate-600 dark:text-slate-300">
 										({sIdx + 1})
 									</span>
 								</div>
@@ -251,13 +289,13 @@
 					</div>
 
 					<!-- Visual Options A-E -->
-					<div class="space-y-3">
+					<div class="space-y-2.5 sm:space-y-3">
 						<div class="flex items-center justify-between text-xs">
 							<span class="font-bold text-slate-800 dark:text-slate-200">Pilihan Jawaban</span>
 							<span class="text-slate-500 dark:text-slate-400">Pilih salah satu gambar (A–E)</span>
 						</div>
 
-						<div class="grid grid-cols-2 sm:grid-cols-5 gap-3" role="radiogroup" aria-label="Pilihan gambar Cognitive">
+						<div class="grid grid-cols-5 gap-1.5 sm:gap-3" role="radiogroup" aria-label="Pilihan gambar Cognitive">
 							{#each currentQ.options as opt}
 								{@const isSelected = answers[activeIndex] === opt.key}
 								<button
@@ -265,11 +303,11 @@
 									role="radio"
 									aria-checked={isSelected}
 									onclick={() => selectOption(opt.key)}
-									class="flex flex-col items-center gap-2 rounded-2xl border p-3 transition-all cursor-pointer {isSelected ? 'border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/50 ring-2 ring-indigo-500/30 shadow-md' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'}"
+									class="flex flex-col items-center gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl border p-1.5 sm:p-3 [&_svg]:h-12 sm:[&_svg]:h-24 transition-all cursor-pointer {isSelected ? 'border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/50 ring-2 ring-indigo-500/30 shadow-md' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'}"
 								>
-									{@html opt.svg}
-									<span class="px-3 py-1 rounded-full text-[11px] font-black {isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'}">
-										Pilihan {opt.key}
+									<SafeSvg svg={opt.svg} />
+									<span class="px-1.5 sm:px-3 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-black {isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'}">
+										<span class="hidden sm:inline">Pilihan </span>{opt.key}
 									</span>
 								</button>
 							{/each}
@@ -277,12 +315,12 @@
 					</div>
 
 					<!-- Bottom Navigation -->
-					<div class="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
+					<div class="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 sm:gap-3">
 						<button
 							type="button"
 							disabled={activeIndex === 0}
 							onclick={() => (activeIndex = Math.max(0, activeIndex - 1))}
-							class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-xs font-bold transition-all cursor-pointer"
+							class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold transition-all cursor-pointer"
 						>
 							<span class="material-symbols-outlined text-base">arrow_back</span>
 							<span>Sebelumnya</span>
@@ -292,7 +330,7 @@
 							<button
 								type="button"
 								onclick={() => (activeIndex += 1)}
-								class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md transition-all cursor-pointer"
+								class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] sm:text-xs font-bold shadow-md transition-all cursor-pointer"
 							>
 								<span>Berikutnya</span>
 								<span class="material-symbols-outlined text-base">arrow_forward</span>
@@ -301,7 +339,7 @@
 							<button
 								type="button"
 								onclick={finishTest}
-								class="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-black shadow-md transition-all cursor-pointer"
+								class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-[11px] sm:text-xs font-black shadow-md transition-all cursor-pointer"
 							>
 								<span class="material-symbols-outlined text-base">check_circle</span>
 								<span>Selesaikan Tes</span>
@@ -311,15 +349,15 @@
 				</section>
 
 				<!-- Right Sidebar: Tipe Soal & Question Grid -->
-				<aside class="lg:col-span-4 space-y-5">
-					<div class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 shadow-sm space-y-2.5">
+				<aside class="lg:col-span-4 space-y-4 sm:space-y-5">
+					<div class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-sm space-y-2.5">
 						<span class="text-[11px] font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Tipe Soal</span>
 						<div class="px-4 py-2.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/60 text-center">
 							<span class="text-sm font-black text-indigo-700 dark:text-indigo-300">Cognitive</span>
 						</div>
 					</div>
 
-					<div class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 shadow-sm space-y-4">
+					<div class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-sm space-y-4">
 						<div class="flex items-center justify-between">
 							<h2 class="text-sm font-black text-slate-900 dark:text-white">Daftar Soal</h2>
 							<div class="flex items-center gap-3 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
@@ -332,7 +370,7 @@
 							</div>
 						</div>
 
-						<div class="grid grid-cols-5 gap-2">
+						<div class="grid grid-cols-5 sm:grid-cols-7 lg:grid-cols-5 gap-1.5 sm:gap-2">
 							{#each TIU_QUESTIONS as _, idx}
 								{@const ans = answers[idx]}
 								{@const isActive = idx === activeIndex}
@@ -355,8 +393,7 @@
 			testTitle="Tes Cognitive"
 			message="Seluruh jawaban Anda telah berhasil dikirim dan tersimpan dengan aman di sistem BCS Assessment PT Buana Centra Swakarsa untuk proses scoring berikutnya."
 			summaryLabel="Total Soal Terjawab"
-			summaryValue="{answeredCount} / {TIU_TOTAL_QUESTIONS} Soal"
-			onRetry={retryTest}
+			summaryValue="{Math.max(answeredCount, assessment.getTestProgress('tiu').answeredCount)} / {TIU_TOTAL_QUESTIONS} Soal"
 		/>
 	{/if}
 </div>

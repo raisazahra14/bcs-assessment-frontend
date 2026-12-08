@@ -1,5 +1,7 @@
 export const COLS_PER_SESSION = 3;
+export const VISIBLE_COLS = 3;
 export const ROWS_PER_COL = 28;
+export const PAIRS_PER_COL = ROWS_PER_COL - 1;
 export const TOTAL_TEST_SECONDS = 750; // 12.5 menit total
 export const SECONDS_PER_COL = 15; // 750s / 50 kolom
 export const SESSION_DURATION_SEC = 60; // 60s per sesi 3-kolom
@@ -58,4 +60,5 @@ export const KRAEPELIN_COLUMNS: number[][] = [
 	[2,5,1,9,1,3,3,5,7,2,7,3,3,9,4,9,5,3,7,6,4,5,7,5,7,8,6,1]
 ];
 
+export const TOTAL_COLS = KRAEPELIN_COLUMNS.length;
 export const TOTAL_SESSIONS = Math.ceil(KRAEPELIN_COLUMNS.length / COLS_PER_SESSION);

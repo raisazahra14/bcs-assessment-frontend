@@ -4,7 +4,7 @@
 	import { assessment } from '$lib/stores/assessment.svelte';
 
 	let activeTab = $state<'peringatan' | 'panduan'>('peringatan');
-	let agreed = $state(true);
+	let agreed = $state(false);
 	let errorMsg = $state('');
 
 	function handleContinue() {
@@ -33,9 +33,8 @@
 			title="Ganti Tema (Light / Dark)"
 			aria-label="Ganti tema tampilan"
 		>
-			<span class="material-symbols-outlined text-lg block">
-				{theme.isDark ? 'light_mode' : 'dark_mode'}
-			</span>
+			<span class="material-symbols-outlined text-lg hidden dark:block">light_mode</span>
+			<span class="material-symbols-outlined text-lg block dark:hidden">dark_mode</span>
 		</button>
 	</div>
 
@@ -123,7 +122,7 @@
 
 			<div class="pt-4 border-t border-slate-100 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
 				<p>Demikian disampaikan, terima kasih.</p>
-				<p class="font-black text-slate-900 dark:text-white mt-0.5">Manajemen PT Buana Centra Swakarsa</p>
+				<p class="font-black text-slate-900 dark:text-white mt-0.5">PT Buana Centra Swakarsa</p>
 			</div>
 
 			<div class="flex justify-end">
@@ -209,6 +208,9 @@
 			<input
 				type="checkbox"
 				bind:checked={agreed}
+				onchange={() => {
+					if (agreed) errorMsg = '';
+				}}
 				class="w-5 h-5 rounded-md text-indigo-600 border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:ring-indigo-500 cursor-pointer"
 			/>
 			<span class="text-xs md:text-sm font-bold text-slate-800 dark:text-slate-100">

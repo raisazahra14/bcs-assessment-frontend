@@ -1,37 +1,66 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import TestHeader from '$lib/components/TestHeader.svelte';
 	import TestCompletionCard from '$lib/components/TestCompletionCard.svelte';
 	import {
 		COLS_PER_SESSION,
 		KRAEPELIN_COLUMNS,
 		ROWS_PER_COL,
-		SESSION_DURATION_SEC,
-		TOTAL_SESSIONS
+		SECONDS_PER_COL,
+		TOTAL_COLS
 	} from '$lib/data/kraepelin';
 	import { assessment } from '$lib/stores/assessment.svelte';
+	import {
+		attachBeforeUnloadGuard,
+		readExamAutosave,
+		writeExamAutosave
+	} from '$lib/utils/exam';
 
 	type Stage = 'intro' | 'running' | 'completed';
 
 	let stage = $state<Stage>('intro');
 	let showNumpad = $state(true);
 
-	// Answer map: key = `${globalColIdx}-${rowIdx}`
+	// Answer map: key = `${colIdx}-${rowIdx}`
 	let answers = $state<Record<string, string>>({});
 
-	// Session state (3 cols / session)
-	let currentSession = $state(0);
-	let activeColOffset = $state(0);
-	let sessionSecondsLeft = $state(SESSION_DURATION_SEC);
-
-	// Active row index (bottom-to-top: 26 down to 0)
+	// Sliding queue state (active column always positioned in center slot: Review - Aktif - Next)
+	let activeColIndex = $state(0);
+	let furthestColIndex = $state(0);
 	let activeRow = $state(ROWS_PER_COL - 2);
+	let colRemainingMs = $state<number[]>(
+		Array.from({ length: TOTAL_COLS }, () => SECONDS_PER_COL * 1000)
+	);
+	let lockedCols = $state<boolean[]>(Array.from({ length: TOTAL_COLS }, () => false));
 
-	const startCol = $derived(currentSession * COLS_PER_SESSION);
-	const endCol = $derived(Math.min(startCol + COLS_PER_SESSION, KRAEPELIN_COLUMNS.length));
-	const sessionCols = $derived(KRAEPELIN_COLUMNS.slice(startCol, endCol));
+	// Non-reactive wall-clock tracking to avoid timer drift
+	let colStartedAt = 0;
+	let colBaseRemainingMs = SECONDS_PER_COL * 1000;
+	let inputGuardUntil = 0;
+
+	// Transient UX feedback cues
+	let slideNotice = $state<string | null>(null);
+	let slideNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+	let arrivalColPulse = $state<number | null>(null);
+	let arrivalPulseTimer: ReturnType<typeof setTimeout> | null = null;
+
+	const visibleStartCol = $derived(Math.max(1, activeColIndex));
+	const visibleEndCol = $derived(Math.min(TOTAL_COLS, activeColIndex + 2));
+	const progressPct = $derived(Math.round(((activeColIndex + 1) / TOTAL_COLS) * 100));
+	const isReviewingEarlier = $derived(
+		activeColIndex < furthestColIndex && !lockedCols[activeColIndex]
+	);
+	const prevUnlockedCol = $derived.by(() => {
+		for (let i = activeColIndex - 1; i >= 0; i--) {
+			if (!lockedCols[i]) return i;
+		}
+		return null;
+	});
 
 	const totalAnswered = $derived(Object.keys(answers).length);
+	const touchedColsCount = $derived(
+		new Set(Object.keys(answers).map((k) => k.split('-')[0])).size
+	);
 	const correctAnswered = $derived(
 		Object.entries(answers).filter(([key, val]) => {
 			const [cStr, rStr] = key.split('-');
@@ -47,30 +76,76 @@
 	);
 
 	onMount(() => {
-		try {
-			const saved = sessionStorage.getItem('bcs_kraepelin_autosave');
-			if (saved) {
-				const parsed = JSON.parse(saved);
-				if (parsed.answers && typeof parsed.answers === 'object') {
-					answers = parsed.answers;
-				}
+		const parsed = readExamAutosave<{
+			answers: Record<string, string>;
+			colRemainingMs: number[];
+			lockedCols: boolean[];
+			activeColIndex: number;
+			furthestColIndex: number;
+		}>('bcs_kraepelin_autosave');
+		if (parsed) {
+			if (parsed.answers && typeof parsed.answers === 'object') {
+				answers = parsed.answers;
 			}
-		} catch {
-			// Ignore invalid autosave
+			if (
+				Array.isArray(parsed.colRemainingMs) &&
+				parsed.colRemainingMs.length === TOTAL_COLS &&
+				parsed.colRemainingMs.every((n: unknown) => typeof n === 'number' && Number.isFinite(n))
+			) {
+				colRemainingMs = parsed.colRemainingMs.map((n: number) =>
+					Math.max(0, Math.min(SECONDS_PER_COL * 1000, n))
+				);
+			}
+			if (
+				Array.isArray(parsed.lockedCols) &&
+				parsed.lockedCols.length === TOTAL_COLS &&
+				parsed.lockedCols.every((b: unknown) => typeof b === 'boolean')
+			) {
+				lockedCols = parsed.lockedCols;
+			}
+			if (
+				typeof parsed.activeColIndex === 'number' &&
+				Number.isInteger(parsed.activeColIndex) &&
+				parsed.activeColIndex >= 0 &&
+				parsed.activeColIndex < TOTAL_COLS
+			) {
+				activeColIndex = parsed.activeColIndex;
+			}
+			if (
+				typeof parsed.furthestColIndex === 'number' &&
+				Number.isInteger(parsed.furthestColIndex) &&
+				parsed.furthestColIndex >= 0 &&
+				parsed.furthestColIndex < TOTAL_COLS
+			) {
+				furthestColIndex = Math.max(activeColIndex, parsed.furthestColIndex);
+			} else {
+				furthestColIndex = activeColIndex;
+			}
+		}
+		if (assessment.isTestCompleted('kraepelin')) {
+			stage = 'completed';
 		}
 	});
 
-	// Timer effect during running stage
+	onDestroy(() => {
+		if (slideNoticeTimer) clearTimeout(slideNoticeTimer);
+		if (arrivalPulseTimer) clearTimeout(arrivalPulseTimer);
+	});
+
+	// Per-column wall-clock timer (15s per column, silent / no visible timer)
 	$effect(() => {
 		if (stage !== 'running') return;
 		const id = setInterval(() => {
-			if (sessionSecondsLeft > 1) {
-				sessionSecondsLeft -= 1;
-			} else {
-				nextSession();
+			if (Date.now() - colStartedAt >= colBaseRemainingMs) {
+				handleColumnTimeout();
 			}
-		}, 1000);
+		}, 100);
 		return () => clearInterval(id);
+	});
+
+	$effect(() => {
+		if (stage !== 'running') return;
+		return attachBeforeUnloadGuard(() => stage === 'running');
 	});
 
 	// Keyboard input listener during running stage
@@ -83,91 +158,245 @@
 			} else if (e.key === 'Backspace') {
 				e.preventDefault();
 				handleBackspace();
+			} else if (e.key === 'ArrowLeft' && prevUnlockedCol !== null) {
+				e.preventDefault();
+				handleReviewPrevCol();
 			}
 		}
 		window.addEventListener('keydown', onKeyDown);
 		return () => window.removeEventListener('keydown', onKeyDown);
 	});
 
-	function persistAutosave() {
-		try {
-			sessionStorage.setItem(
-				'bcs_kraepelin_autosave',
-				JSON.stringify({ currentSession, activeColOffset, activeRow, answers, updatedAt: Date.now() })
-			);
-		} catch {
-			// Ignore quota errors
-		}
+	function showSlideNotice(message: string) {
+		slideNotice = message;
+		if (slideNoticeTimer) clearTimeout(slideNoticeTimer);
+		slideNoticeTimer = setTimeout(() => {
+			slideNotice = null;
+			slideNoticeTimer = null;
+		}, 1800);
 	}
 
-	function startTest() {
-		activeRow = ROWS_PER_COL - 2;
-		sessionSecondsLeft = SESSION_DURATION_SEC;
-		stage = 'running';
-		assessment.setTestProgress('kraepelin', {
-			status: 'in_progress',
-			answeredCount: Math.min(50, Math.max(0, Math.ceil(totalAnswered / 27))),
-			totalCount: 50
+	function triggerArrivalPulse(colIdx: number) {
+		arrivalColPulse = colIdx;
+		if (arrivalPulseTimer) clearTimeout(arrivalPulseTimer);
+		arrivalPulseTimer = setTimeout(() => {
+			arrivalColPulse = null;
+			arrivalPulseTimer = null;
+		}, 400);
+	}
+
+	function getResumeRow(colIdx: number): number {
+		for (let r = ROWS_PER_COL - 2; r >= 0; r--) {
+			if (answers[`${colIdx}-${r}`] === undefined) {
+				return r;
+			}
+		}
+		return 0;
+	}
+
+	function findNextUnlockedCol(fromIdx: number): number | null {
+		for (let i = fromIdx + 1; i < TOTAL_COLS; i++) {
+			if (!lockedCols[i]) return i;
+		}
+		return null;
+	}
+
+	function snapshotCurrentColTime(): number {
+		const remaining = Math.max(0, colBaseRemainingMs - (Date.now() - colStartedAt));
+		colRemainingMs[activeColIndex] = remaining;
+		if (remaining <= 0) {
+			lockedCols[activeColIndex] = true;
+		}
+		return remaining;
+	}
+
+	function persistAutosave() {
+		writeExamAutosave('bcs_kraepelin_autosave', {
+			activeColIndex,
+			furthestColIndex,
+			activeRow,
+			colRemainingMs: [...colRemainingMs],
+			lockedCols: [...lockedCols],
+			answers,
+			updatedAt: Date.now()
 		});
 	}
 
-	function nextSession() {
-		if (currentSession < TOTAL_SESSIONS - 1) {
-			currentSession += 1;
-			activeColOffset = 0;
-			activeRow = ROWS_PER_COL - 2;
-			sessionSecondsLeft = SESSION_DURATION_SEC;
-			persistAutosave();
+	function switchToCol(
+		targetIdx: number,
+		options?: { row?: number; isAutoTimeout?: boolean }
+	) {
+		if (targetIdx < 0 || targetIdx >= TOTAL_COLS || lockedCols[targetIdx]) return;
+		activeColIndex = targetIdx;
+		if (targetIdx > furthestColIndex) {
+			furthestColIndex = targetIdx;
+		}
+		activeRow = options?.row ?? getResumeRow(targetIdx);
+		colBaseRemainingMs = colRemainingMs[targetIdx];
+		colStartedAt = Date.now();
+		triggerArrivalPulse(targetIdx);
+
+		if (options?.isAutoTimeout) {
+			inputGuardUntil = Date.now() + 180;
+		}
+
+		assessment.setTestProgress('kraepelin', {
+			status: 'in_progress',
+			answeredCount: Math.min(TOTAL_COLS, furthestColIndex + 1),
+			totalCount: TOTAL_COLS
+		});
+		persistAutosave();
+	}
+
+	function handleColumnTimeout() {
+		if (stage !== 'running') return;
+		colRemainingMs[activeColIndex] = 0;
+		lockedCols[activeColIndex] = true;
+		const expiredNum = activeColIndex + 1;
+		const nextIdx = findNextUnlockedCol(activeColIndex);
+		if (nextIdx !== null) {
+			showSlideNotice(`Kolom ${expiredNum} terkunci — bergeser ke Kolom ${nextIdx + 1}`);
+			switchToCol(nextIdx, { isAutoTimeout: true });
 		} else {
 			finishTest();
 		}
 	}
 
-	function submitDigit(digit: string) {
-		if (stage !== 'running') return;
-		const globalColIdx = startCol + activeColOffset;
-		const sessionLen = Math.min(COLS_PER_SESSION, KRAEPELIN_COLUMNS.length - startCol);
-		answers = { ...answers, [`${globalColIdx}-${activeRow}`]: digit };
-		if (activeRow > 0) {
-			activeRow -= 1;
-		} else if (activeColOffset < sessionLen - 1) {
-			activeColOffset += 1;
-			activeRow = ROWS_PER_COL - 2;
-		} else {
-			nextSession();
+	function startTest() {
+		if (assessment.isTestCompleted('kraepelin')) {
+			stage = 'completed';
 			return;
 		}
-		persistAutosave();
-		const activeColsDone = currentSession * COLS_PER_SESSION + activeColOffset + 1;
+		if (lockedCols[activeColIndex]) {
+			const nextIdx = findNextUnlockedCol(activeColIndex) ?? findNextUnlockedCol(-1);
+			if (nextIdx !== null) {
+				activeColIndex = nextIdx;
+			} else {
+				answers = {};
+				activeColIndex = 0;
+				furthestColIndex = 0;
+				colRemainingMs = Array.from({ length: TOTAL_COLS }, () => SECONDS_PER_COL * 1000);
+				lockedCols = Array.from({ length: TOTAL_COLS }, () => false);
+			}
+		}
+		if (activeColIndex > furthestColIndex) {
+			furthestColIndex = activeColIndex;
+		}
+		activeRow = getResumeRow(activeColIndex);
+		colBaseRemainingMs = colRemainingMs[activeColIndex];
+		colStartedAt = Date.now();
+		stage = 'running';
 		assessment.setTestProgress('kraepelin', {
 			status: 'in_progress',
-			answeredCount: Math.min(50, activeColsDone),
-			totalCount: 50
+			answeredCount: Math.min(TOTAL_COLS, furthestColIndex + 1),
+			totalCount: TOTAL_COLS
 		});
+		persistAutosave();
+	}
+
+	function submitDigit(digit: string) {
+		if (stage !== 'running') return;
+		if (Date.now() < inputGuardUntil) return;
+		if (lockedCols[activeColIndex]) return;
+
+		answers = { ...answers, [`${activeColIndex}-${activeRow}`]: digit };
+		if (activeRow > 0) {
+			activeRow -= 1;
+			persistAutosave();
+		} else {
+			// Completed before 15s expired: preserve remaining time & keep unlocked for review
+			snapshotCurrentColTime();
+			const nextIdx = findNextUnlockedCol(activeColIndex);
+			if (nextIdx !== null) {
+				switchToCol(nextIdx);
+			} else {
+				finishTest();
+			}
+		}
 	}
 
 	function handleBackspace() {
 		if (stage !== 'running') return;
+		if (Date.now() < inputGuardUntil) return;
+		if (lockedCols[activeColIndex]) return;
+
+		if (answers[`${activeColIndex}-${activeRow}`] !== undefined && activeRow === 0) {
+			const copy = { ...answers };
+			delete copy[`${activeColIndex}-0`];
+			answers = copy;
+			persistAutosave();
+			return;
+		}
+
 		if (activeRow < ROWS_PER_COL - 2) {
 			activeRow += 1;
-		} else if (activeColOffset > 0) {
-			activeColOffset -= 1;
-			activeRow = 0;
+			const copy = { ...answers };
+			delete copy[`${activeColIndex}-${activeRow}`];
+			answers = copy;
+			persistAutosave();
+			return;
 		}
-		const globalColIdx = startCol + activeColOffset;
-		const copy = { ...answers };
-		delete copy[`${globalColIdx}-${activeRow}`];
-		answers = copy;
-		persistAutosave();
+
+		// At bottom row of current column
+		if (answers[`${activeColIndex}-${activeRow}`] !== undefined) {
+			const copy = { ...answers };
+			delete copy[`${activeColIndex}-${activeRow}`];
+			answers = copy;
+			persistAutosave();
+		}
+
+		if (activeColIndex > 0 && !lockedCols[activeColIndex - 1]) {
+			snapshotCurrentColTime();
+			switchToCol(activeColIndex - 1, { row: 0 });
+		}
+	}
+
+	function handleReviewPrevCol() {
+		if (stage !== 'running' || prevUnlockedCol === null) return;
+		snapshotCurrentColTime();
+		switchToCol(prevUnlockedCol, { row: 0 });
+	}
+
+	function handleReviewCol(colIdx: number, row?: number) {
+		if (stage !== 'running' || colIdx < 0 || colIdx >= TOTAL_COLS || lockedCols[colIdx]) return;
+		snapshotCurrentColTime();
+		switchToCol(colIdx, { row: row !== undefined ? Math.min(row, ROWS_PER_COL - 2) : 0 });
+	}
+
+	function handleSelectRow(colIdx: number, rIdx: number) {
+		if (stage !== 'running') return;
+		if (colIdx !== activeColIndex || lockedCols[colIdx]) return;
+		activeRow = Math.min(rIdx, ROWS_PER_COL - 2);
 	}
 
 	function handleNextCol() {
-		const sessionLen = Math.min(COLS_PER_SESSION, KRAEPELIN_COLUMNS.length - startCol);
-		if (activeColOffset < sessionLen - 1) {
-			activeColOffset += 1;
-			activeRow = ROWS_PER_COL - 2;
+		if (stage !== 'running') return;
+		snapshotCurrentColTime();
+		const nextIdx = findNextUnlockedCol(activeColIndex);
+		if (nextIdx !== null) {
+			switchToCol(nextIdx);
 		} else {
-			nextSession();
+			finishTest();
+		}
+	}
+
+	function handleNextSession() {
+		if (stage !== 'running') return;
+		snapshotCurrentColTime();
+		let target: number | null = null;
+		for (let i = activeColIndex + COLS_PER_SESSION; i < TOTAL_COLS; i++) {
+			if (!lockedCols[i]) {
+				target = i;
+				break;
+			}
+		}
+		if (target === null) {
+			target = findNextUnlockedCol(activeColIndex);
+		}
+		if (target !== null) {
+			switchToCol(target);
+		} else {
+			finishTest();
 		}
 	}
 
@@ -188,23 +417,9 @@
 		assessment.completeTest(
 			'kraepelin',
 			Math.max(1, touchedCols),
-			50,
+			TOTAL_COLS,
 			`${totalAnswered} penjumlahan (${accuracyPct}% akurat)`
 		);
-	}
-
-	function retryTest() {
-		answers = {};
-		currentSession = 0;
-		activeColOffset = 0;
-		activeRow = ROWS_PER_COL - 2;
-		sessionSecondsLeft = SESSION_DURATION_SEC;
-		try {
-			sessionStorage.removeItem('bcs_kraepelin_autosave');
-		} catch {
-			// Ignore
-		}
-		stage = 'intro';
 	}
 </script>
 
@@ -216,7 +431,7 @@
 	{#if stage === 'intro'}
 		<TestHeader title="Performance" subtitle="Tes Kecepatan, Ketelitian & Ketahanan" exitHref="/" />
 
-		<main class="flex-1 max-w-5xl w-full mx-auto px-4 md:px-8 py-8 space-y-8">
+		<main class="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-4 md:px-8 py-6 md:py-8 space-y-6 md:space-y-8">
 			<!-- Header -->
 			<div class="text-center max-w-2xl mx-auto space-y-2">
 				<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
@@ -231,7 +446,7 @@
 			</div>
 
 			<!-- Unified Card -->
-			<section class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 md:p-8 shadow-xl space-y-6">
+			<section class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-6 md:p-8 shadow-xl space-y-6">
 				<!-- Illustration -->
 				<div class="flex justify-center">
 					<svg viewBox="0 0 380 240" fill="none" class="w-full max-w-sm h-auto text-slate-800 dark:text-slate-100" aria-hidden="true">
@@ -281,7 +496,7 @@
 					</li>
 					<li class="flex items-start gap-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-4">
 						<span class="material-symbols-outlined text-indigo-600 dark:text-indigo-400 text-lg mt-0.5 shrink-0 fill">check_circle</span>
-						<span>Setiap lajur memiliki batas waktu pengerjaan. Apabila waktu habis, sistem otomatis berpindah ke lajur/sesi berikutnya.</span>
+						<span>Setiap lajur memiliki batas waktu pengerjaan. Jika selesai lebih cepat, lajur langsung bergeser dan masih dapat ditinjau kembali; apabila waktu habis, lajur otomatis terkunci dan bergeser ke lajur berikutnya.</span>
 					</li>
 					<li class="flex items-start gap-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-4">
 						<span class="material-symbols-outlined text-indigo-600 dark:text-indigo-400 text-lg mt-0.5 shrink-0 fill">check_circle</span>
@@ -307,12 +522,15 @@
 		</main>
 	{:else if stage === 'running'}
 		<TestHeader
-			title="Performance (3 Kolom / Sesi)"
+			title="Performance"
 			subtitle="Kerjakan dari Bawah ke Atas"
-			progressBadge="Sesi {currentSession + 1} / {TOTAL_SESSIONS}"
+			progressBadge="Kolom {activeColIndex + 1} / {TOTAL_COLS}"
 			progressIcon="view_column"
 			showFinish={true}
 			onFinish={finishTest}
+			answeredCount={touchedColsCount}
+			totalCount={TOTAL_COLS}
+			itemUnit="kolom"
 			exitHref="/"
 		>
 			{#snippet extraActions()}
@@ -335,97 +553,282 @@
 			{/snippet}
 		</TestHeader>
 
-		<main class="flex-1 max-w-4xl w-full mx-auto px-4 md:px-8 py-5 space-y-5">
-			<!-- Session Progress Strip -->
-				<section class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-2xl px-5 py-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-					<div class="space-y-2">
+		<main class="flex-1 max-w-4xl w-full mx-auto px-2 sm:px-4 md:px-8 py-3 sm:py-5 space-y-3 sm:space-y-5">
+			<!-- Progress Strip (no countdown/time indicator) -->
+			<section class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-2xl px-3.5 sm:px-5 py-3 sm:py-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+				<div class="space-y-2 min-w-0">
+					<div class="flex flex-wrap items-center gap-2">
 						<p class="text-sm font-black text-slate-900 dark:text-white">
-							Sesi {currentSession + 1} — Kolom {startCol + 1} s.d. {endCol}
+							Kolom {activeColIndex + 1} dari {TOTAL_COLS}
 						</p>
-						<div class="flex flex-wrap items-center gap-1.5">
-							{#each Array.from({ length: TOTAL_SESSIONS }) as _, idx}
-								<span class="h-1.5 w-4 rounded-full transition-colors {idx < currentSession ? 'bg-amber-500' : idx === currentSession ? 'bg-indigo-600' : 'bg-slate-200 dark:bg-slate-700'}"></span>
-							{/each}
-						</div>
+						<span class="text-xs font-semibold text-slate-500 dark:text-slate-400">
+							(Tampil: Kolom {visibleStartCol}–{visibleEndCol})
+						</span>
+						{#if slideNotice}
+							<span
+								role="status"
+								aria-live="polite"
+								class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 text-[11px] font-bold"
+							>
+								<span class="material-symbols-outlined text-xs">lock</span>
+								<span>{slideNotice}</span>
+							</span>
+						{/if}
 					</div>
-
-					<button
-						type="button"
-						onclick={nextSession}
-						class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer self-start sm:self-auto"
+					<div
+						class="h-2 w-full sm:w-72 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"
+						role="progressbar"
+						aria-valuenow={activeColIndex + 1}
+						aria-valuemin={1}
+						aria-valuemax={TOTAL_COLS}
+						aria-label="Progres kolom tes Performance"
 					>
-						<span>Sesi Berikutnya</span>
-						<span class="material-symbols-outlined text-base">skip_next</span>
-					</button>
-				</section>
+						<div
+							class="h-full rounded-full bg-gradient-to-r from-indigo-600 to-purple-600 transition-all duration-300"
+							style:width="{progressPct}%"
+						></div>
+					</div>
+				</div>
 
-				<!-- 3-Column Sheet -->
-				<section aria-label="Lembar soal Performance 3 kolom" class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 md:p-6 shadow-sm">
-					<div class="grid grid-cols-3 gap-3 md:gap-5">
-						{#each sessionCols as col, offset}
-							{@const globalColIdx = startCol + offset}
-							{@const isCurrentCol = offset === activeColOffset}
-							<div class="rounded-2xl border p-2.5 md:p-3.5 transition-all {isCurrentCol ? 'border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/30 shadow-md' : 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40'}">
-								<div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-200 dark:border-slate-800">
-									<span class="font-mono text-[11px] font-black text-slate-700 dark:text-slate-300">
-										Kolom {globalColIdx + 1}
-									</span>
-									{#if isCurrentCol}
-										<span class="px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[10px] font-black">Aktif</span>
-									{/if}
-								</div>
+				<button
+					type="button"
+					onclick={handleNextSession}
+					class="inline-flex items-center gap-1.5 px-3 sm:px-4 py-1.5 sm:py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-[11px] sm:text-xs font-bold cursor-pointer self-start sm:self-auto shrink-0"
+				>
+					<span>Sesi Berikutnya</span>
+					<span class="material-symbols-outlined text-base">skip_next</span>
+				</button>
+			</section>
 
-								<div class="flex flex-col gap-0.5">
-									{#each col as digit, rIdx}
-										{@const isTarget = isCurrentCol && (rIdx === activeRow || rIdx === activeRow + 1)}
-										{@const ansVal = answers[`${globalColIdx}-${rIdx}`]}
-										<div class="h-5 px-2 flex items-center justify-center font-mono text-xs tabular-nums rounded-md {isTarget ? 'bg-indigo-600 text-white font-black' : 'text-slate-800 dark:text-slate-200'}">
-											<span>{digit}</span>
-											{#if ansVal !== undefined}
-												<span class="ml-2 px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 font-black text-[11px]">
-													{ansVal}
+			<!-- Sliding 3-Column Queue Sheet (Review - Aktif - Next) -->
+			<section
+				aria-label="Lembar soal Performance antrean 3 kolom"
+				class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-2 sm:p-4 md:p-6 shadow-sm"
+			>
+				<div class="kraepelin-viewport overflow-hidden -mx-1 px-1 py-1">
+					<div class="kraepelin-track" style:--active-col={activeColIndex}>
+						<!-- 1 leading placeholder so Column 1 starts centered in slot 2: [Review kosong] - [Aktif] - [Next] -->
+						<div
+							aria-hidden="true"
+							class="kraepelin-col rounded-xl sm:rounded-2xl border border-dashed border-slate-200/80 dark:border-slate-800/80 bg-slate-50/40 dark:bg-slate-950/20 p-2 sm:p-3.5 flex flex-col items-center justify-center text-center select-none pointer-events-none"
+						>
+							<span class="material-symbols-outlined text-xl sm:text-2xl text-slate-300 dark:text-slate-700 mb-1">
+								history
+							</span>
+							<p class="text-[10px] sm:text-[11px] font-bold text-slate-400 dark:text-slate-600">
+								Review
+							</p>
+							<p class="text-[9px] sm:text-[10px] font-medium text-slate-400/80 dark:text-slate-600/80 mt-0.5">
+								Belum ada
+							</p>
+						</div>
+
+						{#each KRAEPELIN_COLUMNS as col, colIdx (colIdx)}
+							{@const rel = colIdx - activeColIndex}
+							{@const isCurrentCol = rel === 0}
+							{@const isLeftReviewCol = rel === -1}
+							{@const isInRenderWindow = colIdx >= activeColIndex - 2 && colIdx <= activeColIndex + 2}
+							{@const isLocked = lockedCols[colIdx]}
+							{@const isClickableReview = isLeftReviewCol && !isLocked}
+							<div
+								aria-hidden={rel < -1 || rel > 1}
+								class="kraepelin-col rounded-xl sm:rounded-2xl border p-1.5 sm:p-2.5 md:p-3.5 transition-all duration-300 {isCurrentCol
+									? `border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/30 shadow-md opacity-100 scale-100 ${
+											arrivalColPulse === colIdx
+												? 'ring-4 ring-indigo-500/35'
+												: 'ring-2 ring-indigo-500/15'
+										}`
+									: isClickableReview
+										? 'border-amber-300/80 dark:border-amber-800/70 bg-amber-50/30 dark:bg-amber-950/20 opacity-90 hover:opacity-100 hover:border-amber-400'
+										: isLeftReviewCol
+											? 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 opacity-55 pointer-events-none select-none'
+											: rel === 1
+												? 'border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 opacity-70 pointer-events-none select-none'
+												: 'border-slate-200/60 dark:border-slate-800/60 bg-slate-50/30 dark:bg-slate-950/20 opacity-25 scale-[0.97] pointer-events-none select-none'}"
+							>
+								{#if isInRenderWindow}
+									<div class="flex items-center justify-between gap-1 pb-1.5 sm:pb-2 mb-1.5 sm:mb-2 border-b border-slate-200 dark:border-slate-800">
+										<span class="font-mono text-[10px] sm:text-xs font-black text-slate-700 dark:text-slate-300 truncate">
+											<span class="sm:hidden">K{colIdx + 1}</span>
+											<span class="hidden sm:inline">Kolom {colIdx + 1}</span>
+										</span>
+										{#if isCurrentCol}
+											{#if isReviewingEarlier}
+												<span class="px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-500 text-white text-[9px] sm:text-[10px] font-black shrink-0 whitespace-nowrap">
+													Review
+												</span>
+											{:else}
+												<span class="px-1.5 sm:px-2 py-0.5 rounded-full bg-indigo-600 text-white text-[9px] sm:text-[10px] font-black shrink-0 whitespace-nowrap">
+													Aktif
 												</span>
 											{/if}
-										</div>
-									{/each}
-								</div>
+										{:else if isLeftReviewCol}
+											{#if isLocked}
+												<span class="inline-flex items-center gap-0.5 px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 text-[9px] sm:text-[10px] font-bold shrink-0 whitespace-nowrap">
+													<span class="material-symbols-outlined text-[10px] sm:text-[11px]">lock</span>
+													<span class="hidden sm:inline">Terkunci</span>
+												</span>
+											{:else}
+												<button
+													type="button"
+													onclick={() => handleReviewCol(colIdx)}
+													class="px-1.5 sm:px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 hover:bg-amber-200 dark:hover:bg-amber-900/70 text-amber-800 dark:text-amber-300 text-[9px] sm:text-[10px] font-bold shrink-0 whitespace-nowrap cursor-pointer transition-colors"
+												>
+													Review
+												</button>
+											{/if}
+										{:else if rel === 1}
+											<span class="px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-800 text-slate-600 dark:text-slate-400 text-[9px] sm:text-[10px] font-bold shrink-0 whitespace-nowrap">
+												<span class="sm:hidden">Next</span>
+												<span class="hidden sm:inline">Berikutnya</span>
+											</span>
+										{:else if rel < -1}
+											{#if isLocked}
+												<span class="inline-flex items-center gap-0.5 px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-400 text-[9px] sm:text-[10px] font-bold shrink-0 whitespace-nowrap">
+													<span class="material-symbols-outlined text-[10px] sm:text-[11px]">lock</span>
+													<span class="hidden sm:inline">Terkunci</span>
+												</span>
+											{:else}
+												<span class="px-1.5 sm:px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 text-[9px] sm:text-[10px] font-bold shrink-0 whitespace-nowrap">
+													Selesai
+												</span>
+											{/if}
+										{:else if rel > 1}
+											<span class="px-1.5 sm:px-2 py-0.5 rounded-full bg-slate-200/60 dark:bg-slate-800/70 text-slate-500 dark:text-slate-500 text-[9px] sm:text-[10px] font-bold shrink-0 whitespace-nowrap">
+												Antrean
+											</span>
+										{/if}
+									</div>
+
+									<div class="flex flex-col gap-0.5">
+										{#each col as digit, rIdx}
+											{@const isTarget = isCurrentCol && (rIdx === activeRow || rIdx === activeRow + 1)}
+											{@const ansVal = answers[`${colIdx}-${rIdx}`]}
+											{#if isCurrentCol && !isLocked}
+												<button
+													type="button"
+													onclick={() => handleSelectRow(colIdx, rIdx)}
+													class="w-full h-6 px-1 sm:px-2 flex items-center justify-center font-mono text-xs sm:text-sm md:text-base tabular-nums rounded-md cursor-pointer transition-colors {isTarget
+														? 'bg-indigo-600 text-white font-black'
+														: 'font-bold text-slate-800 dark:text-slate-200 hover:bg-indigo-100/70 dark:hover:bg-indigo-900/40'}"
+												>
+													<span>{digit}</span>
+													{#if ansVal !== undefined}
+														<span
+															class="ml-1 sm:ml-2 px-1 sm:px-1.5 py-0.5 leading-none rounded font-black text-[11px] sm:text-xs md:text-sm {isTarget
+																? 'bg-white/20 text-white'
+																: 'bg-amber-500/20 text-amber-700 dark:text-amber-300'}"
+														>
+															{ansVal}
+														</span>
+													{/if}
+												</button>
+											{:else if isClickableReview}
+												<button
+													type="button"
+													onclick={() => handleReviewCol(colIdx, rIdx)}
+													class="w-full h-6 px-1 sm:px-2 flex items-center justify-center font-mono text-xs sm:text-sm md:text-base tabular-nums rounded-md cursor-pointer transition-colors font-bold text-slate-800 dark:text-slate-200 hover:bg-amber-100/70 dark:hover:bg-amber-900/40"
+												>
+													<span>{digit}</span>
+													{#if ansVal !== undefined}
+														<span class="ml-1 sm:ml-2 px-1 sm:px-1.5 py-0.5 leading-none rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 font-black text-[11px] sm:text-xs md:text-sm">
+															{ansVal}
+														</span>
+													{/if}
+												</button>
+											{:else}
+												<div
+													class="h-6 px-1 sm:px-2 flex items-center justify-center font-mono text-xs sm:text-sm md:text-base tabular-nums rounded-md {isTarget
+														? 'bg-indigo-600 text-white font-black'
+														: 'font-bold text-slate-800 dark:text-slate-200'}"
+												>
+													<span>{digit}</span>
+													{#if ansVal !== undefined}
+														<span class="ml-1 sm:ml-2 px-1 sm:px-1.5 py-0.5 leading-none rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 font-black text-[11px] sm:text-xs md:text-sm">
+															{ansVal}
+														</span>
+													{/if}
+												</div>
+											{/if}
+										{/each}
+									</div>
+								{/if}
 							</div>
 						{/each}
+
+						<!-- 1 trailing placeholder so Column 50 ends centered in slot 2: [Review/Terkunci K49] - [Aktif K50] - [Akhir Tes] -->
+						<div
+							aria-hidden="true"
+							class="kraepelin-col rounded-xl sm:rounded-2xl border border-dashed border-slate-200/80 dark:border-slate-800/80 bg-slate-50/40 dark:bg-slate-950/20 p-2 sm:p-3.5 flex flex-col items-center justify-center text-center select-none pointer-events-none"
+						>
+							<span class="material-symbols-outlined text-xl sm:text-2xl text-slate-300 dark:text-slate-700 mb-1">
+								flag
+							</span>
+							<p class="text-[10px] sm:text-[11px] font-bold text-slate-400 dark:text-slate-600">
+								Akhir Tes
+							</p>
+						</div>
 					</div>
-				</section>
+				</div>
+			</section>
 
 			<!-- Tactile Number Keypad -->
 			{#if showNumpad}
-				<section aria-label="Number keypad" class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 md:p-5 shadow-sm flex flex-wrap items-center justify-center gap-2.5">
-					<div class="grid grid-cols-5 sm:grid-cols-10 gap-2">
+				<section
+					aria-label="Number keypad"
+					class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-3 sm:p-4 md:p-5 shadow-sm flex flex-wrap items-center justify-center gap-2 sm:gap-2.5"
+				>
+					<div class="w-full sm:w-auto grid grid-cols-5 sm:grid-cols-10 gap-1.5 sm:gap-2">
 						{#each ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'] as d}
 							<button
 								type="button"
 								onclick={() => submitDigit(d)}
-								class="w-11 h-11 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 font-mono text-base font-black text-slate-900 dark:text-white transition-all cursor-pointer active:scale-95"
+								class="w-full sm:w-11 h-11 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-indigo-600 hover:text-white hover:border-indigo-600 font-mono text-base font-black text-slate-900 dark:text-white transition-all cursor-pointer active:scale-95"
 							>
 								{d}
 							</button>
 						{/each}
 					</div>
 
-					<button
-						type="button"
-						onclick={handleBackspace}
-						class="h-11 px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:border-rose-400 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-					>
-						<span class="material-symbols-outlined text-base">backspace</span>
-						<span>Hapus</span>
-					</button>
+					<div class="w-full sm:w-auto flex flex-wrap items-center justify-center gap-2">
+						<button
+							type="button"
+							onclick={handleBackspace}
+							class="flex-1 sm:flex-none justify-center h-10 sm:h-11 px-3 sm:px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 hover:border-rose-400 text-slate-700 dark:text-slate-200 text-[11px] sm:text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+						>
+							<span class="material-symbols-outlined text-base">backspace</span>
+							<span>Hapus</span>
+						</button>
 
-					<button
-						type="button"
-						onclick={handleNextCol}
-						class="h-11 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
-					>
-						<span>Kolom Berikutnya</span>
-						<span class="material-symbols-outlined text-base">arrow_forward</span>
-					</button>
+						{#if prevUnlockedCol !== null}
+							<button
+								type="button"
+								onclick={handleReviewPrevCol}
+								class="flex-1 sm:flex-none justify-center h-10 sm:h-11 px-3 sm:px-4 rounded-xl border border-amber-300 dark:border-amber-700/80 bg-amber-50 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-amber-800 dark:text-amber-300 text-[11px] sm:text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap"
+							>
+								<span class="material-symbols-outlined text-base">arrow_back</span>
+								<span>Review Kolom {prevUnlockedCol + 1}</span>
+							</button>
+						{:else if activeColIndex > 0}
+							<button
+								type="button"
+								disabled
+								class="flex-1 sm:flex-none justify-center h-10 sm:h-11 px-3 sm:px-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100/70 dark:bg-slate-900 text-slate-400 dark:text-slate-600 text-[11px] sm:text-xs font-bold inline-flex items-center gap-1.5 cursor-not-allowed whitespace-nowrap"
+							>
+								<span class="material-symbols-outlined text-base">lock</span>
+								<span>Kolom Terkunci</span>
+							</button>
+						{/if}
+
+						<button
+							type="button"
+							onclick={handleNextCol}
+							class="flex-1 sm:flex-none justify-center h-10 sm:h-11 px-3 sm:px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] sm:text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm whitespace-nowrap"
+						>
+							<span>Kolom Berikutnya</span>
+							<span class="material-symbols-outlined text-base">arrow_forward</span>
+						</button>
+					</div>
 				</section>
 			{/if}
 		</main>
@@ -434,7 +837,52 @@
 		<TestCompletionCard
 			testTitle="Tes Performance"
 			message="Seluruh jawaban Anda telah berhasil dikirim dan tersimpan dengan aman di sistem BCS Assessment PT Buana Centra Swakarsa untuk proses scoring kecepatan dan ketelitian."
-			onRetry={retryTest}
 		/>
 	{/if}
 </div>
+
+<style>
+	.kraepelin-viewport {
+		--visible-cols: 3;
+		--col-gap: 0.375rem;
+	}
+
+	@media (min-width: 640px) {
+		.kraepelin-viewport {
+			--visible-cols: 3;
+			--col-gap: 0.75rem;
+		}
+	}
+
+	@media (min-width: 768px) {
+		.kraepelin-viewport {
+			--visible-cols: 3;
+			--col-gap: 1.25rem;
+		}
+	}
+
+	.kraepelin-track {
+		display: flex;
+		width: 100%;
+		gap: var(--col-gap);
+		transform: translate3d(
+			calc(-1 * var(--active-col) * ((100% + var(--col-gap)) / var(--visible-cols))),
+			0,
+			0
+		);
+		transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+		will-change: transform;
+	}
+
+	.kraepelin-col {
+		flex: 0 0 calc((100% - (var(--visible-cols) - 1) * var(--col-gap)) / var(--visible-cols));
+		min-width: 0;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.kraepelin-track,
+		.kraepelin-col {
+			transition-duration: 0.01ms !important;
+		}
+	}
+</style>

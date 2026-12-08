@@ -68,9 +68,8 @@
 			title="Ganti Tema (Light / Dark)"
 			aria-label="Ganti tema tampilan"
 		>
-			<span class="material-symbols-outlined text-lg block">
-				{theme.isDark ? 'light_mode' : 'dark_mode'}
-			</span>
+			<span class="material-symbols-outlined text-lg hidden dark:block">light_mode</span>
+			<span class="material-symbols-outlined text-lg block dark:hidden">dark_mode</span>
 		</button>
 	</div>
 

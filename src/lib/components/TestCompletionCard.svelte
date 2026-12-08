@@ -21,16 +21,16 @@
 </script>
 
 <div class="flex-1 flex items-center justify-center p-4 md:p-8">
-	<section class="w-full max-w-xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-8 md:p-10 shadow-xl text-center space-y-6">
+	<section class="w-full max-w-xl bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 sm:p-8 md:p-10 shadow-xl text-center space-y-6">
 		<div class="w-20 h-20 rounded-3xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto shadow-inner">
 			<span class="material-symbols-outlined text-4xl fill">check_circle</span>
 		</div>
 
 		<div class="space-y-2">
 			<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
-				Modul Selesai
+				Modul Selesai & Terkunci
 			</span>
-			<h1 class="text-2xl font-black text-slate-900 dark:text-white tracking-tight text-balance">
+			<h1 class="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight text-balance">
 				Selamat! Terima kasih telah menyelesaikan {testTitle}
 			</h1>
 			<p class="text-xs md:text-sm text-slate-500 dark:text-slate-400 leading-relaxed max-w-md mx-auto">
@@ -39,7 +39,7 @@
 		</div>
 
 		{#if summaryLabel && summaryValue}
-			<div class="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-4 flex items-center justify-between text-xs">
+			<div class="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
 				<span class="font-bold text-slate-500 dark:text-slate-400">{summaryLabel}</span>
 				<span class="font-mono font-black text-indigo-600 dark:text-indigo-400">{summaryValue}</span>
 			</div>

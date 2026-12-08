@@ -1,27 +1,41 @@
 <script lang="ts">
 	import '../app.css';
+	import '@fontsource/plus-jakarta-sans/400.css';
+	import '@fontsource/plus-jakarta-sans/500.css';
+	import '@fontsource/plus-jakarta-sans/600.css';
+	import '@fontsource/plus-jakarta-sans/700.css';
+	import '@fontsource/plus-jakarta-sans/800.css';
+	import '@fontsource/source-code-pro/500.css';
+	import '@fontsource/source-code-pro/700.css';
 	import { browser } from '$app/environment';
-	import { page } from '$app/stores';
+	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { theme } from '$lib/theme.svelte';
 	import { assessment } from '$lib/stores/assessment.svelte';
 
 	let { children } = $props();
 
-	const isPanduanPage = $derived($page.url.pathname === '/panduan');
-	const isLoginPage = $derived($page.url.pathname === '/login');
-	const isExamPage = $derived($page.url.pathname.startsWith('/tes/'));
+	const isPanduanPage = $derived(page.url.pathname === '/panduan');
+	const isLoginPage = $derived(page.url.pathname === '/login');
+	const isExamPage = $derived(page.url.pathname.startsWith('/tes/'));
 	const canAccessDashboard = $derived(assessment.hasAgreedGuidelines && assessment.isLoggedIn);
+	const isLockedExamRoute = $derived(
+		canAccessDashboard && isExamPage && Boolean(assessment.activeSubmission)
+	);
 	const showDashboardShell = $derived(
 		canAccessDashboard && !isPanduanPage && !isLoginPage && !isExamPage
 	);
 
 	$effect(() => {
 		if (!browser) return;
-		const path = $page.url.pathname;
+		const path = page.url.pathname;
 
 		if (canAccessDashboard) {
 			if (path === '/panduan' || path === '/login') {
+				goto('/', { replaceState: true });
+				return;
+			}
+			if (path.startsWith('/tes/') && assessment.activeSubmission) {
 				goto('/', { replaceState: true });
 			}
 			return;
@@ -77,9 +91,8 @@
 						aria-label="Ganti tema tampilan"
 						class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-amber-300 flex items-center justify-center transition-all border border-slate-200 dark:border-slate-700 shadow-xs cursor-pointer"
 					>
-						<span class="material-symbols-outlined text-lg">
-							{theme.current === 'dark' ? 'light_mode' : 'dark_mode'}
-						</span>
+						<span class="material-symbols-outlined text-lg hidden dark:inline-block">light_mode</span>
+						<span class="material-symbols-outlined text-lg inline-block dark:hidden">dark_mode</span>
 					</button>
 
 					<a
@@ -115,7 +128,30 @@
 
 	<!-- MAIN CONTENT CANVAS -->
 	<main class="flex-1 {showDashboardShell ? 'max-w-6xl w-full mx-auto p-4 md:p-8 pb-12' : 'w-full flex flex-col'}">
-		{@render children()}
+		{#if isLockedExamRoute}
+			<div class="flex-1 flex items-center justify-center p-4 md:p-8">
+				<section class="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 text-center space-y-4 shadow-xl">
+					<div class="w-16 h-16 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
+						<span class="material-symbols-outlined text-3xl">lock</span>
+					</div>
+					<h1 class="text-lg font-black text-slate-900 dark:text-white tracking-tight">
+						Asesmen Sudah Dikirim & Terkunci
+					</h1>
+					<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+						Seluruh modul tes telah terkunci setelah pengiriman hasil asesmen dan tidak dapat dikerjakan ulang.
+					</p>
+					<a
+						href="/"
+						class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md transition-all"
+					>
+						<span class="material-symbols-outlined text-base">dashboard</span>
+						<span>Kembali ke Dashboard</span>
+					</a>
+				</section>
+			</div>
+		{:else}
+			{@render children()}
+		{/if}
 	</main>
 
 	{#if showDashboardShell}
