@@ -43,6 +43,16 @@
 		Object.values(answers).filter((arr) => arr && arr.length > 0).length
 	);
 
+	const firstIncompleteQ = $derived.by(() => {
+		for (let i = 0; i < currentSub.totalQ; i++) {
+			if ((answers[`${activeSubtest}-${i}`]?.length ?? 0) < currentSub.multiPick) {
+				return i;
+			}
+		}
+		return null;
+	});
+	const isSubtestComplete = $derived(firstIncompleteQ === null);
+
 	onMount(() => {
 		const parsed = readExamAutosave<{
 			stage: Stage;
@@ -180,19 +190,7 @@
 		persistAutosave();
 	}
 
-	function advanceFromSubtest(targetIdx: number) {
-		if (targetIdx <= activeSubtest || targetIdx >= CFIT_SUBTESTS.length) return;
-		if (lockedSubtests[targetIdx]) return;
-		for (let i = activeSubtest; i < targetIdx; i++) {
-			lockedSubtests[i] = true;
-		}
-		activeSubtest = targetIdx;
-		activeQ = 0;
-		syncSubtestClock(targetIdx);
-		persistAutosave();
-	}
-
-	function handleSubtestTimeout() {
+	function advanceToNextSubtest() {
 		lockedSubtests[activeSubtest] = true;
 		if (activeSubtest < CFIT_SUBTESTS.length - 1) {
 			activeSubtest += 1;
@@ -204,9 +202,8 @@
 		}
 	}
 
-	function switchSubtest(subIdx: number) {
-		if (subIdx <= activeSubtest || lockedSubtests[subIdx]) return;
-		advanceFromSubtest(subIdx);
+	function handleSubtestTimeout() {
+		advanceToNextSubtest();
 	}
 
 	function pickOption(pick: string) {
@@ -237,8 +234,11 @@
 		if (activeQ < currentSub.totalQ - 1) {
 			activeQ += 1;
 			persistAutosave();
+		} else if (!isSubtestComplete && firstIncompleteQ !== null) {
+			activeQ = firstIncompleteQ;
+			persistAutosave();
 		} else if (activeSubtest < CFIT_SUBTESTS.length - 1) {
-			advanceFromSubtest(activeSubtest + 1);
+			advanceToNextSubtest();
 		} else {
 			finishTest();
 		}
@@ -402,36 +402,33 @@
 			<div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
 				<!-- Left Main Question Card -->
 				<section aria-label="Area soal Cognitive" class="lg:col-span-8 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4 sm:space-y-5">
-					<!-- Subtest Tabs -->
-					<div class="flex flex-wrap items-center gap-1.5 sm:gap-2 border-b border-slate-100 dark:border-slate-800 pb-3 sm:pb-4" role="tablist">
+					<!-- Subtest Stepper (sequential, non-clickable) -->
+					<ol aria-label="Urutan subtes Cognitive" class="flex flex-wrap items-center gap-1.5 sm:gap-2 border-b border-slate-100 dark:border-slate-800 pb-3 sm:pb-4">
 						{#each CFIT_SUBTESTS as sub}
 							{@const isCur = sub.id === activeSubtest}
 							{@const isLocked = lockedSubtests[sub.id] || sub.id < activeSubtest}
-							<button
-								type="button"
-								role="tab"
-								aria-selected={isCur}
-								aria-disabled={isLocked}
-								disabled={isLocked}
+							<li
+								aria-current={isCur ? 'step' : undefined}
 								title={isLocked
-									? 'Subtes sudah terkunci'
+									? `${sub.name} sudah terkunci`
 									: isCur
-										? 'Subtes sedang aktif'
-										: `Lanjut ke ${sub.name} (subtes saat ini akan terkunci)`}
-								onclick={() => switchSubtest(sub.id)}
-								class="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold transition-all {isCur
-									? 'bg-indigo-600 text-white shadow-sm cursor-default'
+										? `${sub.name} sedang dikerjakan`
+										: `${sub.name} menunggu giliran`}
+								class="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold select-none transition-all {isCur
+									? 'bg-indigo-600 text-white shadow-sm'
 									: isLocked
-										? 'bg-slate-100 dark:bg-slate-800/70 text-slate-400 dark:text-slate-600 opacity-60 cursor-not-allowed'
-										: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer'}"
+										? 'bg-slate-100 dark:bg-slate-800/70 text-slate-400 dark:text-slate-600 opacity-65'
+										: 'bg-slate-100 dark:bg-slate-800/70 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-700/80'}"
 							>
 								{#if isLocked}
 									<span class="material-symbols-outlined text-xs">lock</span>
+								{:else if !isCur}
+									<span class="material-symbols-outlined text-xs">schedule</span>
 								{/if}
 								<span>{sub.name}</span>
-							</button>
+							</li>
 						{/each}
-					</div>
+					</ol>
 
 					<!-- Subtest Guide Strip -->
 					<div class="rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/50 px-3.5 sm:px-4 py-2.5 sm:py-3 flex items-start gap-2.5">
@@ -492,20 +489,43 @@
 							<span>Sebelumnya</span>
 						</button>
 
-						<button
-							type="button"
-							onclick={nextQuestion}
-							class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] sm:text-xs font-bold shadow-md transition-all cursor-pointer"
-						>
-							<span>
-								{activeQ === currentSub.totalQ - 1 && activeSubtest === CFIT_SUBTESTS.length - 1
-									? 'Selesaikan Tes Cognitive'
-									: activeQ === currentSub.totalQ - 1
-										? 'Lanjut Subtes Berikutnya'
-										: 'Berikutnya'}
-							</span>
-							<span class="material-symbols-outlined text-base">arrow_forward</span>
-						</button>
+						{#if activeQ < currentSub.totalQ - 1}
+							<button
+								type="button"
+								onclick={nextQuestion}
+								class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] sm:text-xs font-bold shadow-md transition-all cursor-pointer"
+							>
+								<span>Berikutnya</span>
+								<span class="material-symbols-outlined text-base">arrow_forward</span>
+							</button>
+						{:else if !isSubtestComplete}
+							<button
+								type="button"
+								onclick={nextQuestion}
+								class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-white text-[11px] sm:text-xs font-bold shadow-md transition-all cursor-pointer"
+							>
+								<span class="material-symbols-outlined text-base">edit_note</span>
+								<span>Lengkapi Soal Belum Dijawab</span>
+							</button>
+						{:else if activeSubtest < CFIT_SUBTESTS.length - 1}
+							<button
+								type="button"
+								onclick={nextQuestion}
+								class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] sm:text-xs font-bold shadow-md transition-all cursor-pointer"
+							>
+								<span>Lanjut Subtes Berikutnya</span>
+								<span class="material-symbols-outlined text-base">arrow_forward</span>
+							</button>
+						{:else}
+							<button
+								type="button"
+								onclick={nextQuestion}
+								class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-[11px] sm:text-xs font-black shadow-md transition-all cursor-pointer"
+							>
+								<span>Selesaikan Tes Cognitive</span>
+								<span class="material-symbols-outlined text-base">check_circle</span>
+							</button>
+						{/if}
 					</div>
 				</section>
 

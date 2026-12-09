@@ -241,7 +241,7 @@
 						<!-- Top Badges -->
 						<div class="flex items-center justify-between gap-2 mb-3">
 							<span class="font-mono px-2.5 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-								{test.code ? `TES 0${idx + 1} • ${test.code}` : `TES 0${idx + 1}`}
+								{test.code ?? `TES 0${idx + 1}`}
 							</span>
 
 							{#if activeSubmission}
