@@ -1,7 +1,5 @@
 import type { PapiQuestion } from '$lib/types/assessment';
 
-export const PAPI_DURATION_SECONDS = 25 * 60; // 25 Menit
-
 export const PAPI_QUESTIONS: PapiQuestion[] = [
 	{ num: 1, a: 'Saya seorang pekerja giat', b: 'Saya tidak suka uring-uringan' },
 	{ num: 2, a: 'Saya suka menghasilkan pekerjaan yang lebih baik daripada orang lain', b: 'Saya akan tetap menangani suatu pekerjaan sampai selesai' },

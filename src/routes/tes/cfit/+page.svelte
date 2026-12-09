@@ -1,14 +1,19 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { fade } from 'svelte/transition';
 	import TestHeader from '$lib/components/TestHeader.svelte';
 	import TestCompletionCard from '$lib/components/TestCompletionCard.svelte';
-	import SafeSvg from '$lib/components/SafeSvg.svelte';
-	import { CFIT_SUBTESTS, getCfitPuzzle } from '$lib/data/cfit';
+	import VisualStimulus from '$lib/components/VisualStimulus.svelte';
+	import { CFIT_SUBTESTS } from '$lib/data/cfit';
+	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { assessment } from '$lib/stores/assessment.svelte';
+	import type { CfitPackageDto } from '$lib/types/assessment';
 	import {
 		attachBeforeUnloadGuard,
+		attachDialogFocusTrap,
 		computeRemainingSeconds,
 		createDeadlineTimestamp,
+		hasOpenDialog,
 		readExamAutosave,
 		startWallClockTicker,
 		writeExamAutosave
@@ -16,7 +21,9 @@
 
 	type Stage = 'intro' | 'running' | 'completed';
 
-	const TOTAL_CFIT_ITEMS = CFIT_SUBTESTS.reduce((sum, s) => sum + s.totalQ, 0); // 50
+	let pkg = $state<CfitPackageDto | null>(null);
+	let loading = $state(true);
+	let loadError = $state<string | null>(null);
 
 	let stage = $state<Stage>('intro');
 	let activeSubtest = $state(0);
@@ -26,22 +33,34 @@
 	let subtestEndsAt = $state<(number | null)[]>(
 		Array.from({ length: CFIT_SUBTESTS.length }, () => null)
 	);
-	let secondsLeft = $state(CFIT_SUBTESTS[0].durationSeconds);
+	let confirmFinishOpen = $state(false);
+	let showNextSubtestModal = $state(false);
+	let nextSubtestDialogEl = $state<HTMLElement | null>(null);
 
-	const currentSub = $derived(CFIT_SUBTESTS[activeSubtest]);
-	const currentPuzzle = $derived(getCfitPuzzle(activeSubtest, activeQ));
+	const subtests = $derived(pkg?.subtests ?? CFIT_SUBTESTS);
+	const totalCfitItems = $derived(subtests.reduce((sum, s) => sum + s.totalQ, 0));
+	const currentSub = $derived(subtests[activeSubtest]);
+	const currentItem = $derived(pkg?.items[`${activeSubtest}-${activeQ}`]);
 	const ansKey = $derived(`${activeSubtest}-${activeQ}`);
 	const selectedArr = $derived(answers[ansKey] ?? []);
 
 	const subtestAnsweredCount = $derived(
 		Array.from({ length: currentSub.totalQ }, (_, i) => `${activeSubtest}-${i}`).filter(
-			(k) => (answers[k]?.length ?? 0) > 0
+			(k) => (answers[k]?.length ?? 0) >= currentSub.multiPick
 		).length
 	);
 
-	const totalAnsweredCount = $derived(
-		Object.values(answers).filter((arr) => arr && arr.length > 0).length
-	);
+	const totalAnsweredCount = $derived.by(() => {
+		let total = 0;
+		for (const sub of subtests) {
+			for (let q = 0; q < sub.totalQ; q++) {
+				if ((answers[`${sub.id}-${q}`]?.length ?? 0) >= sub.multiPick) {
+					total += 1;
+				}
+			}
+		}
+		return total;
+	});
 
 	const firstIncompleteQ = $derived.by(() => {
 		for (let i = 0; i < currentSub.totalQ; i++) {
@@ -53,85 +72,104 @@
 	});
 	const isSubtestComplete = $derived(firstIncompleteQ === null);
 
-	onMount(() => {
-		const parsed = readExamAutosave<{
-			stage: Stage;
-			activeSubtest: number;
-			activeQ: number;
-			answers: Record<string, string[]>;
-			lockedSubtests: boolean[];
-			subtestEndsAt: (number | null)[];
-		}>('bcs_cfit_autosave');
-		if (parsed) {
-			if (parsed.answers && typeof parsed.answers === 'object') {
-				answers = parsed.answers;
-			}
-			if (
-				Array.isArray(parsed.lockedSubtests) &&
-				parsed.lockedSubtests.length === CFIT_SUBTESTS.length &&
-				parsed.lockedSubtests.every((b: unknown) => typeof b === 'boolean')
-			) {
-				lockedSubtests = parsed.lockedSubtests;
-			}
-			if (
-				Array.isArray(parsed.subtestEndsAt) &&
-				parsed.subtestEndsAt.length === CFIT_SUBTESTS.length &&
-				parsed.subtestEndsAt.every(
-					(n: unknown) => n === null || (typeof n === 'number' && Number.isFinite(n))
-				)
-			) {
-				subtestEndsAt = parsed.subtestEndsAt;
-			}
-			if (typeof parsed.activeSubtest === 'number') {
-				activeSubtest = Math.min(CFIT_SUBTESTS.length - 1, Math.max(0, parsed.activeSubtest));
-				for (let i = 0; i < activeSubtest; i++) {
-					lockedSubtests[i] = true;
+	async function loadCfit() {
+		loading = true;
+		loadError = null;
+		try {
+			const loaded = await assessmentApi.getCfitPackage();
+			pkg = loaded;
+			lockedSubtests = Array.from({ length: loaded.subtests.length }, () => false);
+			subtestEndsAt = Array.from({ length: loaded.subtests.length }, () => null);
+
+			const parsed = readExamAutosave<{
+				stage: Stage;
+				activeSubtest: number;
+				activeQ: number;
+				answers: Record<string, string[]>;
+				lockedSubtests: boolean[];
+				subtestEndsAt: (number | null)[];
+			}>(assessment.getAutosaveKey('cfit'));
+
+			if (parsed) {
+				if (parsed.answers && typeof parsed.answers === 'object') {
+					answers = parsed.answers;
 				}
-			}
-			if (typeof parsed.activeQ === 'number') {
-				activeQ = Math.min(CFIT_SUBTESTS[activeSubtest].totalQ - 1, Math.max(0, parsed.activeQ));
-			}
-			if (parsed.stage === 'completed') {
-				stage = 'completed';
-				return;
-			}
-			if (parsed.stage === 'running') {
-				while (
-					activeSubtest < CFIT_SUBTESTS.length &&
-					subtestEndsAt[activeSubtest] !== null &&
-					subtestEndsAt[activeSubtest]! <= Date.now()
+				if (
+					Array.isArray(parsed.lockedSubtests) &&
+					parsed.lockedSubtests.length === loaded.subtests.length &&
+					parsed.lockedSubtests.every((b: unknown) => typeof b === 'boolean')
 				) {
-					lockedSubtests[activeSubtest] = true;
-					if (activeSubtest < CFIT_SUBTESTS.length - 1) {
-						activeSubtest += 1;
-						activeQ = 0;
-					} else {
-						finishTest();
-						return;
+					lockedSubtests = parsed.lockedSubtests;
+				}
+				if (
+					Array.isArray(parsed.subtestEndsAt) &&
+					parsed.subtestEndsAt.length === loaded.subtests.length &&
+					parsed.subtestEndsAt.every(
+						(n: unknown) => n === null || (typeof n === 'number' && Number.isFinite(n))
+					)
+				) {
+					subtestEndsAt = parsed.subtestEndsAt;
+				}
+				if (typeof parsed.activeSubtest === 'number') {
+					activeSubtest = Math.min(loaded.subtests.length - 1, Math.max(0, parsed.activeSubtest));
+					for (let i = 0; i < activeSubtest; i++) {
+						lockedSubtests[i] = true;
 					}
 				}
-				syncSubtestClock(activeSubtest);
-				stage = 'running';
-				persistAutosave();
-			} else if (subtestEndsAt[activeSubtest] !== null) {
-				syncSubtestClock(activeSubtest);
-			} else {
-				secondsLeft = CFIT_SUBTESTS[activeSubtest].durationSeconds;
+				if (typeof parsed.activeQ === 'number') {
+					activeQ = Math.min(loaded.subtests[activeSubtest].totalQ - 1, Math.max(0, parsed.activeQ));
+				}
+				if (parsed.stage === 'completed' || assessment.isTestCompleted('cfit')) {
+					stage = 'completed';
+					return;
+				}
+				if (parsed.stage === 'running') {
+					while (
+						activeSubtest < loaded.subtests.length &&
+						subtestEndsAt[activeSubtest] !== null &&
+						subtestEndsAt[activeSubtest]! <= Date.now()
+					) {
+						lockedSubtests[activeSubtest] = true;
+						if (activeSubtest < loaded.subtests.length - 1) {
+							activeSubtest += 1;
+							activeQ = 0;
+						} else {
+							finishTest();
+							return;
+						}
+					}
+					syncSubtestClock(activeSubtest);
+					stage = 'running';
+					persistAutosave();
+					return;
+				}
+				if (subtestEndsAt[activeSubtest] !== null) {
+					syncSubtestClock(activeSubtest);
+				}
 			}
+			if (assessment.isTestCompleted('cfit')) {
+				stage = 'completed';
+			}
+		} catch (err) {
+			loadError = err instanceof Error ? err.message : 'Gagal memuat paket soal Cognitive.';
+		} finally {
+			loading = false;
 		}
-		if (assessment.isTestCompleted('cfit')) {
-			stage = 'completed';
-		}
+	}
+
+	onMount(() => {
+		void loadCfit();
 	});
 
 	$effect(() => {
 		if (stage !== 'running') return;
+		const subIdx = activeSubtest;
+		const deadline = subtestEndsAt[subIdx];
 		return startWallClockTicker(
-			() => subtestEndsAt[activeSubtest],
-			(rem) => {
-				secondsLeft = rem;
-			},
-			handleSubtestTimeout
+			() => deadline,
+			() => {},
+			handleSubtestTimeout,
+			500
 		);
 	});
 
@@ -140,17 +178,40 @@
 		return attachBeforeUnloadGuard(() => stage === 'running');
 	});
 
+	$effect(() => {
+		if (!showNextSubtestModal || !nextSubtestDialogEl) return;
+		return attachDialogFocusTrap(nextSubtestDialogEl, () => (showNextSubtestModal = false));
+	});
+
+	$effect(() => {
+		if (stage !== 'running') return;
+		function onKeyDown(e: KeyboardEvent) {
+			if (hasOpenDialog()) return;
+			const upper = e.key.toUpperCase();
+			if (currentSub.optionKeys.includes(upper)) {
+				e.preventDefault();
+				pickOption(upper);
+			} else if (e.key === 'ArrowLeft') {
+				e.preventDefault();
+				prevQuestion();
+			} else if (e.key === 'ArrowRight' && activeQ < currentSub.totalQ - 1) {
+				e.preventDefault();
+				nextQuestion();
+			}
+		}
+		window.addEventListener('keydown', onKeyDown);
+		return () => window.removeEventListener('keydown', onKeyDown);
+	});
+
 	function syncSubtestClock(subIdx: number): number {
 		if (subtestEndsAt[subIdx] === null) {
-			subtestEndsAt[subIdx] = createDeadlineTimestamp(CFIT_SUBTESTS[subIdx].durationSeconds);
+			subtestEndsAt[subIdx] = createDeadlineTimestamp(subtests[subIdx].durationSeconds);
 		}
-		const rem = computeRemainingSeconds(subtestEndsAt[subIdx]!);
-		secondsLeft = rem;
-		return rem;
+		return computeRemainingSeconds(subtestEndsAt[subIdx]!);
 	}
 
 	function persistAutosave() {
-		writeExamAutosave('bcs_cfit_autosave', {
+		writeExamAutosave(assessment.getAutosaveKey('cfit'), {
 			stage,
 			activeSubtest,
 			activeQ,
@@ -166,8 +227,8 @@
 			stage = 'completed';
 			return;
 		}
-		while (activeSubtest < CFIT_SUBTESTS.length && lockedSubtests[activeSubtest]) {
-			if (activeSubtest < CFIT_SUBTESTS.length - 1) {
+		while (activeSubtest < subtests.length && lockedSubtests[activeSubtest]) {
+			if (activeSubtest < subtests.length - 1) {
 				activeSubtest += 1;
 				activeQ = 0;
 			} else {
@@ -185,14 +246,15 @@
 		assessment.setTestProgress('cfit', {
 			status: 'in_progress',
 			answeredCount: totalAnsweredCount,
-			totalCount: TOTAL_CFIT_ITEMS
+			totalCount: totalCfitItems
 		});
 		persistAutosave();
 	}
 
 	function advanceToNextSubtest() {
+		showNextSubtestModal = false;
 		lockedSubtests[activeSubtest] = true;
-		if (activeSubtest < CFIT_SUBTESTS.length - 1) {
+		if (activeSubtest < subtests.length - 1) {
 			activeSubtest += 1;
 			activeQ = 0;
 			syncSubtestClock(activeSubtest);
@@ -203,6 +265,7 @@
 	}
 
 	function handleSubtestTimeout() {
+		showNextSubtestModal = false;
 		advanceToNextSubtest();
 	}
 
@@ -225,8 +288,8 @@
 		persistAutosave();
 		assessment.setTestProgress('cfit', {
 			status: 'in_progress',
-			answeredCount: Object.values(answers).filter((a) => a && a.length > 0).length,
-			totalCount: TOTAL_CFIT_ITEMS
+			answeredCount: totalAnsweredCount,
+			totalCount: totalCfitItems
 		});
 	}
 
@@ -237,10 +300,10 @@
 		} else if (!isSubtestComplete && firstIncompleteQ !== null) {
 			activeQ = firstIncompleteQ;
 			persistAutosave();
-		} else if (activeSubtest < CFIT_SUBTESTS.length - 1) {
-			advanceToNextSubtest();
+		} else if (activeSubtest < subtests.length - 1) {
+			showNextSubtestModal = true;
 		} else {
-			finishTest();
+			confirmFinishOpen = true;
 		}
 	}
 
@@ -253,16 +316,31 @@
 
 	function finishTest() {
 		if (stage === 'completed') return;
-		lockedSubtests = Array.from({ length: CFIT_SUBTESTS.length }, () => true);
+		showNextSubtestModal = false;
+		lockedSubtests = Array.from({ length: subtests.length }, () => true);
 		stage = 'completed';
 		persistAutosave();
-		const totalAns = Object.values(answers).filter((a) => a && a.length > 0).length;
+		const totalAns = totalAnsweredCount;
+		const summary = `${totalAns}/${totalCfitItems} soal (4 subtes)`;
+		const completedAt = new Date().toISOString();
 		assessment.completeTest(
 			'cfit',
 			totalAns,
-			TOTAL_CFIT_ITEMS,
-			`${totalAns}/${TOTAL_CFIT_ITEMS} soal (4 subtes)`
+			totalCfitItems,
+			summary,
+			assessment.participantType,
+			answers
 		);
+		void assessmentApi.submitTestResult({
+			testId: 'cfit',
+			participantType: assessment.participantType,
+			username: assessment.username,
+			answeredCount: totalAns,
+			totalCount: totalCfitItems,
+			answers,
+			completedAt,
+			summary
+		});
 	}
 </script>
 
@@ -271,7 +349,30 @@
 </svelte:head>
 
 <div class="min-h-screen flex flex-col">
-	{#if stage === 'intro'}
+	{#if loading}
+		<TestHeader title="Cognitive" subtitle="Memuat Paket Soal..." exitHref="/" />
+		<main class="flex-1 flex items-center justify-center p-6">
+			<div class="flex flex-col items-center gap-3 text-slate-500 dark:text-slate-400">
+				<span class="material-symbols-outlined text-3xl animate-spin text-indigo-600 dark:text-indigo-400">progress_activity</span>
+				<p class="text-xs font-bold">Menyiapkan modul Cognitive...</p>
+			</div>
+		</main>
+	{:else if loadError}
+		<TestHeader title="Cognitive" exitHref="/" />
+		<main class="flex-1 flex items-center justify-center p-6">
+			<div class="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-center space-y-4 shadow-lg">
+				<span class="material-symbols-outlined text-3xl text-rose-500">error</span>
+				<p class="text-sm font-bold text-slate-900 dark:text-white">{loadError}</p>
+				<button
+					type="button"
+					onclick={() => void loadCfit()}
+					class="px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+				>
+					Coba Lagi
+				</button>
+			</div>
+		</main>
+	{:else if stage === 'intro'}
 		<TestHeader title="Cognitive" subtitle="Penalaran Pola Visual • 4 Subtes" exitHref="/" />
 
 		<main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 md:px-8 py-6 md:py-8 space-y-8 md:space-y-10">
@@ -368,7 +469,8 @@
 				</div>
 
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-					{#each CFIT_SUBTESTS as sub}
+					{#each subtests as sub}
+						{@const example = pkg?.examples[sub.id]}
 						<article class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-sm space-y-3">
 							<div class="flex items-center justify-between gap-2">
 								<h3 class="text-sm font-black text-slate-900 dark:text-white">{sub.guideTitle}</h3>
@@ -377,9 +479,15 @@
 								</span>
 							</div>
 							<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{sub.guideBody}</p>
-							<div class="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2 sm:p-3 overflow-x-auto">
-								<SafeSvg svg={getCfitPuzzle(sub.id, 0).stimulusHtml} />
-							</div>
+							{#if example}
+								<div class="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2 sm:p-3 overflow-x-auto space-y-2">
+									<VisualStimulus media={example.stimulus} />
+									<p class="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-xl px-3 py-1.5 inline-flex items-center gap-1.5">
+										<span class="material-symbols-outlined text-sm">lightbulb</span>
+										<span>{example.answerHint}</span>
+									</p>
+								</div>
+							{/if}
 						</article>
 					{/each}
 				</div>
@@ -391,9 +499,11 @@
 			subtitle={currentSub.sidebarLabel}
 			progressBadge="{subtestAnsweredCount} / {currentSub.totalQ} Terjawab"
 			showFinish={true}
+			bind:confirmFinishOpen
+			blockNavigation={true}
 			onFinish={finishTest}
 			answeredCount={totalAnsweredCount}
-			totalCount={TOTAL_CFIT_ITEMS}
+			totalCount={totalCfitItems}
 			itemUnit="soal"
 			exitHref="/"
 		/>
@@ -404,7 +514,7 @@
 				<section aria-label="Area soal Cognitive" class="lg:col-span-8 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4 sm:space-y-5">
 					<!-- Subtest Stepper (sequential, non-clickable) -->
 					<ol aria-label="Urutan subtes Cognitive" class="flex flex-wrap items-center gap-1.5 sm:gap-2 border-b border-slate-100 dark:border-slate-800 pb-3 sm:pb-4">
-						{#each CFIT_SUBTESTS as sub}
+						{#each subtests as sub}
 							{@const isCur = sub.id === activeSubtest}
 							{@const isLocked = lockedSubtests[sub.id] || sub.id < activeSubtest}
 							<li
@@ -449,9 +559,11 @@
 						</span>
 					</div>
 
-					<!-- Crisp SVG Puzzle -->
+					<!-- Crisp SVG / Image Puzzle -->
 					<div class="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2 sm:p-4 flex items-center justify-center overflow-x-auto">
-						<SafeSvg svg={currentPuzzle.stimulusHtml} />
+						{#if currentItem}
+							<VisualStimulus media={currentItem.stimulus} />
+						{/if}
 					</div>
 
 					<!-- Option Buttons -->
@@ -459,7 +571,9 @@
 						<div class="flex items-center justify-between text-xs">
 							<span class="font-bold text-slate-800 dark:text-slate-200">Pilih Jawaban</span>
 							<span class="font-semibold text-indigo-600 dark:text-indigo-400">
-								{currentSub.multiPick === 2 ? 'Pilih tepat 2 jawaban' : 'Pilih 1 jawaban'}
+								{currentSub.multiPick === 2
+									? `Pilih tepat 2 jawaban (${selectedArr.length}/2 dipilih)`
+									: 'Pilih 1 jawaban'}
 							</span>
 						</div>
 
@@ -468,6 +582,7 @@
 								{@const isSel = selectedArr.includes(optKey)}
 								<button
 									type="button"
+									aria-pressed={isSel}
 									onclick={() => pickOption(optKey)}
 									class="h-11 sm:h-12 rounded-xl sm:rounded-2xl border font-mono text-xs sm:text-sm font-black transition-all cursor-pointer {isSel ? 'bg-indigo-600 text-white border-indigo-600 shadow-md ring-2 ring-indigo-500/30' : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-400'}"
 								>
@@ -507,7 +622,7 @@
 								<span class="material-symbols-outlined text-base">edit_note</span>
 								<span>Lengkapi Soal Belum Dijawab</span>
 							</button>
-						{:else if activeSubtest < CFIT_SUBTESTS.length - 1}
+						{:else if activeSubtest < subtests.length - 1}
 							<button
 								type="button"
 								onclick={nextQuestion}
@@ -539,12 +654,17 @@
 					</div>
 
 					<div class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-sm space-y-4">
-						<div class="flex items-center justify-between">
+						<div class="flex flex-wrap items-center justify-between gap-2">
 							<h2 class="text-sm font-black text-slate-900 dark:text-white">Daftar Soal</h2>
-							<div class="flex items-center gap-3 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+							<div class="flex flex-wrap items-center gap-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
 								<span class="inline-flex items-center gap-1">
-									<span class="w-2.5 h-2.5 rounded-sm bg-indigo-600"></span>Terjawab
+									<span class="w-2.5 h-2.5 rounded-sm bg-indigo-600"></span>Lengkap
 								</span>
+								{#if currentSub.multiPick === 2}
+									<span class="inline-flex items-center gap-1">
+										<span class="w-2.5 h-2.5 rounded-sm border border-dashed border-amber-500 bg-amber-100 dark:bg-amber-950/60"></span>Sebagian
+									</span>
+								{/if}
 								<span class="inline-flex items-center gap-1">
 									<span class="w-2.5 h-2.5 rounded-sm bg-amber-500"></span>Aktif
 								</span>
@@ -555,13 +675,21 @@
 							{#each Array.from({ length: currentSub.totalQ }) as _, idx}
 								{@const arr = answers[`${activeSubtest}-${idx}`] ?? []}
 								{@const isAct = idx === activeQ}
+								{@const isComplete = arr.length >= currentSub.multiPick}
+								{@const isPartial = arr.length > 0 && arr.length < currentSub.multiPick}
 								<button
 									type="button"
 									onclick={() => {
 										activeQ = idx;
 										persistAutosave();
 									}}
-									class="h-10 rounded-xl border font-mono text-xs font-bold tabular-nums flex items-center justify-center transition-all cursor-pointer {isAct ? 'bg-amber-500 text-white border-amber-500 ring-2 ring-amber-500/30 shadow-sm' : arr.length > 0 ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'}"
+									class="h-10 rounded-xl border font-mono text-xs font-bold tabular-nums flex items-center justify-center transition-all cursor-pointer {isAct
+										? 'bg-amber-500 text-white border-amber-500 ring-2 ring-amber-500/30 shadow-sm'
+										: isComplete
+											? 'bg-indigo-600 text-white border-indigo-600'
+											: isPartial
+												? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-dashed border-amber-400'
+												: 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'}"
 								>
 									{idx + 1}{#if arr.length > 0}<sup class="ml-0.5 text-[10px] font-black">{arr.join('')}</sup>{/if}
 								</button>
@@ -571,13 +699,66 @@
 				</aside>
 			</div>
 		</main>
+
+		{#if showNextSubtestModal}
+			<div
+				class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+				transition:fade={{ duration: 150 }}
+			>
+				<button
+					type="button"
+					tabindex="-1"
+					aria-label="Tutup dialog lanjut subtes"
+					onclick={() => (showNextSubtestModal = false)}
+					class="absolute inset-0 cursor-default"
+				></button>
+
+				<div
+					bind:this={nextSubtestDialogEl}
+					role="dialog"
+					aria-modal="true"
+					aria-labelledby="cfit-next-subtest-title"
+					class="relative z-10 w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-7 shadow-2xl space-y-5 text-center"
+				>
+					<div class="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/50 text-indigo-600 dark:text-indigo-400">
+						<span class="material-symbols-outlined text-3xl">lock_clock</span>
+					</div>
+
+					<div class="space-y-1.5">
+						<h2 id="cfit-next-subtest-title" class="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight">
+							Lanjut ke {subtests[activeSubtest + 1]?.name}?
+						</h2>
+						<p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+							Setelah berpindah ke subtes berikutnya, <strong>{currentSub.name}</strong> akan terkunci permanen dan Anda tidak dapat kembali mengubah jawaban.
+						</p>
+					</div>
+
+					<div class="flex flex-col-reverse sm:flex-row items-center gap-2.5 pt-1">
+						<button
+							type="button"
+							onclick={() => (showNextSubtestModal = false)}
+							class="w-full sm:flex-1 py-2.5 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-all cursor-pointer"
+						>
+							Periksa Kembali
+						</button>
+						<button
+							type="button"
+							onclick={advanceToNextSubtest}
+							class="w-full sm:flex-1 py-2.5 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-black shadow-md transition-all cursor-pointer active:scale-95"
+						>
+							Ya, Lanjut Subtes
+						</button>
+					</div>
+				</div>
+			</div>
+		{/if}
 	{:else}
 		<TestHeader title="Cognitive" exitHref="/" exitLabel="Dashboard" />
 		<TestCompletionCard
 			testTitle="Tes Cognitive"
 			message="Seluruh jawaban Anda dari Test 1 hingga Test 4 telah berhasil dikirim dan tersimpan dengan aman di sistem BCS Assessment PT Buana Centra Swakarsa."
 			summaryLabel="Total Soal Terjawab (4 Subtes)"
-			summaryValue="{Math.max(totalAnsweredCount, assessment.getTestProgress('cfit').answeredCount)} / {TOTAL_CFIT_ITEMS} Soal"
+			summaryValue="{Math.max(totalAnsweredCount, assessment.getTestProgress('cfit').answeredCount)} / {totalCfitItems} Soal"
 		/>
 	{/if}
 </div>

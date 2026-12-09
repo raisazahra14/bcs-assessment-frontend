@@ -16,13 +16,15 @@ describe('participants config & account resolution', () => {
 	it('resolves internal karyawan and kandidat-karyawan accounts accurately', () => {
 		expect(resolveParticipantTypeByAccount('raka.pratama@bcs-logistics.co.id')).toBe('karyawan');
 		expect(resolveParticipantTypeByAccount('BCS-EMP-2026-112')).toBe('karyawan');
+		expect(resolveParticipantTypeByAccount('dimas.wijaya@email.com')).toBe('kandidat-karyawan');
 		expect(resolveParticipantTypeByAccount('raka.pratama@email.com')).toBe('kandidat-karyawan');
 		expect(resolveParticipantTypeByAccount('kandidat.ops@email.com')).toBe('kandidat-karyawan');
 		expect(resolveParticipantTypeByAccount('BCS-KND-2026-084')).toBe('kandidat-karyawan');
 	});
 
-	it('defines untimed PAPI duration and valid test packages per participant type', () => {
+	it('defines untimed PAPI duration, TBC module code, and valid test packages per participant type', () => {
 		expect(ALL_TEST_CATALOG.papi.duration).toBe('Tanpa Batas Waktu');
+		expect(ALL_TEST_CATALOG.tbc.code).toBe('T005');
 		expect(PARTICIPANT_CONFIGS.karyawan.tests.map((t) => t.id)).toEqual([
 			'kraepelin',
 			'papi',

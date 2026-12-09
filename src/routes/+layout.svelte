@@ -10,15 +10,30 @@
 	import { browser } from '$app/environment';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
+	import { fade } from 'svelte/transition';
 	import { theme } from '$lib/theme.svelte';
 	import { assessment } from '$lib/stores/assessment.svelte';
+	import { assessmentApi } from '$lib/services/assessmentApi';
+	import { attachDialogFocusTrap } from '$lib/utils/exam';
+	import type { TestId } from '$lib/types/assessment';
 
 	let { children } = $props();
+
+	const VALID_TEST_IDS: ReadonlySet<string> = new Set(['kraepelin', 'papi', 'cfit', 'tiu', 'tbc']);
+	const currentYear = new Date().getFullYear();
+
+	let showLogoutModal = $state(false);
+	let logoutDialogEl = $state<HTMLElement | null>(null);
 
 	const isPanduanPage = $derived(page.url.pathname === '/panduan');
 	const isLoginPage = $derived(page.url.pathname === '/login');
 	const isExamPage = $derived(page.url.pathname.startsWith('/tes/'));
 	const canAccessDashboard = $derived(assessment.hasAgreedGuidelines && assessment.isLoggedIn);
+	const hasInProgressTest = $derived(
+		assessment.activeConfig.tests.some(
+			(t) => assessment.getTestProgress(t.id).status === 'in_progress'
+		)
+	);
 	const isLockedExamRoute = $derived(
 		canAccessDashboard && isExamPage && Boolean(assessment.activeSubmission)
 	);
@@ -35,8 +50,16 @@
 				goto('/', { replaceState: true });
 				return;
 			}
-			if (path.startsWith('/tes/') && assessment.activeSubmission) {
-				goto('/', { replaceState: true });
+			if (path.startsWith('/tes/')) {
+				if (assessment.activeSubmission) {
+					goto('/', { replaceState: true });
+					return;
+				}
+				const slug = path.slice('/tes/'.length).split('/')[0];
+				if (VALID_TEST_IDS.has(slug) && !assessment.isTestAssigned(slug as TestId)) {
+					goto('/', { replaceState: true });
+					return;
+				}
 			}
 			return;
 		}
@@ -53,7 +76,18 @@
 		}
 	});
 
-	function handleLogout() {
+	$effect(() => {
+		if (!showLogoutModal || !logoutDialogEl) return;
+		return attachDialogFocusTrap(logoutDialogEl, () => (showLogoutModal = false));
+	});
+
+	function requestLogout() {
+		showLogoutModal = true;
+	}
+
+	async function confirmLogout() {
+		showLogoutModal = false;
+		await assessmentApi.logout();
 		assessment.logout();
 		goto('/panduan', { replaceState: true });
 	}
@@ -114,7 +148,7 @@
 
 					<button
 						type="button"
-						onclick={handleLogout}
+						onclick={requestLogout}
 						title="Keluar dari Sesi Asesmen"
 						aria-label="Keluar dari akun"
 						class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 hover:text-rose-600 dark:hover:text-rose-400 text-slate-500 dark:text-slate-400 flex items-center justify-center transition-colors border border-slate-200 dark:border-slate-700/80 cursor-pointer"
@@ -158,9 +192,66 @@
 		<!-- DESKTOP FOOTER -->
 		<footer class="border-t border-slate-200/80 dark:border-slate-800/80 bg-white/60 dark:bg-slate-900/50 py-4 px-4 md:px-8">
 			<div class="max-w-6xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-				<p>Copyright © 2026 PT Buana Centra Swakarsa. All rights reserved.</p>
+				<p>Copyright © {currentYear} PT Buana Centra Swakarsa. All rights reserved.</p>
 				<p>Helpdesk Asesmen: <a href="mailto:assessment@bcs-logistics.co.id" class="text-indigo-600 dark:text-indigo-400 font-bold hover:underline">assessment@bcs-logistics.co.id</a></p>
 			</div>
 		</footer>
 	{/if}
 </div>
+
+{#if showLogoutModal}
+	<div
+		class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+		transition:fade={{ duration: 150 }}
+	>
+		<button
+			type="button"
+			tabindex="-1"
+			aria-label="Tutup dialog keluar"
+			onclick={() => (showLogoutModal = false)}
+			class="absolute inset-0 cursor-default"
+		></button>
+
+		<div
+			bind:this={logoutDialogEl}
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby="logout-confirm-title"
+			class="relative z-10 w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-7 shadow-2xl space-y-5 text-center"
+		>
+			<div class="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/50 text-rose-600 dark:text-rose-400">
+				<span class="material-symbols-outlined text-3xl">logout</span>
+			</div>
+
+			<div class="space-y-1.5">
+				<h2 id="logout-confirm-title" class="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight">
+					Keluar dari Sesi Asesmen?
+				</h2>
+				<p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+					{#if hasInProgressTest}
+						Masih ada modul tes yang sedang berjalan. Keluar dari akun akan menutup sesi aktif dan menghapus draf sementara di tab ini.
+					{:else}
+						Anda akan kembali ke halaman Panduan dan perlu login ulang untuk melanjutkan sesi asesmen.
+					{/if}
+				</p>
+			</div>
+
+			<div class="flex flex-col-reverse sm:flex-row items-center gap-2.5 pt-1">
+				<button
+					type="button"
+					onclick={() => (showLogoutModal = false)}
+					class="w-full sm:flex-1 py-2.5 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-all cursor-pointer"
+				>
+					Batal
+				</button>
+				<button
+					type="button"
+					onclick={confirmLogout}
+					class="w-full sm:flex-1 py-2.5 px-4 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black shadow-md transition-all cursor-pointer active:scale-95"
+				>
+					Ya, Keluar
+				</button>
+			</div>
+		</div>
+	</div>
+{/if}

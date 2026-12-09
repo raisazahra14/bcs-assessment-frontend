@@ -1,25 +1,81 @@
 <script lang="ts">
+	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { DEMO_ACCOUNTS } from '$lib/data/participants';
+	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { theme } from '$lib/theme.svelte';
 	import { assessment } from '$lib/stores/assessment.svelte';
 	import type { ParticipantType } from '$lib/types/assessment';
 
+	const MAX_LOGIN_ATTEMPTS = 5;
+	const LOCKOUT_SECONDS = 30;
+
 	let username = $state('');
 	let password = $state('');
 	let captchaInput = $state('');
-	let captchaCode = $state('585138');
+	let captchaCode = $state('');
 	let selectedDemoType = $state<ParticipantType | undefined>(undefined);
 	let showPassword = $state(false);
 	let errorMsg = $state('');
 	let isSubmitting = $state(false);
+	let failedAttempts = $state(0);
+	let lockoutSecondsLeft = $state(0);
+	let lockoutTimer: ReturnType<typeof setInterval> | null = null;
+
+	const captchaGlyphs = $derived(
+		captchaCode.split('').map((ch, idx) => ({
+			ch,
+			x: 34 + idx * 30,
+			y: 38 + ((idx % 2 === 0 ? -3 : 4) + (Number(ch) % 3) - 1),
+			rot: ((Number(ch) + idx * 3) % 19) - 9
+		}))
+	);
+
+	function generateCaptcha(): string {
+		if (
+			typeof globalThis.crypto !== 'undefined' &&
+			typeof globalThis.crypto.getRandomValues === 'function'
+		) {
+			const arr = new Uint32Array(1);
+			globalThis.crypto.getRandomValues(arr);
+			return String(100000 + (arr[0] % 900000));
+		}
+		return String(Math.floor(100000 + Math.random() * 900000));
+	}
 
 	function refreshCaptcha() {
-		captchaCode = String(Math.floor(100000 + Math.random() * 900000));
+		captchaCode = generateCaptcha();
 		captchaInput = '';
 	}
 
+	onMount(() => {
+		refreshCaptcha();
+	});
+
+	onDestroy(() => {
+		if (lockoutTimer) clearInterval(lockoutTimer);
+	});
+
+	function startLockout() {
+		lockoutSecondsLeft = LOCKOUT_SECONDS;
+		if (lockoutTimer) clearInterval(lockoutTimer);
+		lockoutTimer = setInterval(() => {
+			if (lockoutSecondsLeft > 1) {
+				lockoutSecondsLeft -= 1;
+			} else {
+				lockoutSecondsLeft = 0;
+				failedAttempts = 0;
+				if (lockoutTimer) {
+					clearInterval(lockoutTimer);
+					lockoutTimer = null;
+				}
+				refreshCaptcha();
+			}
+		}, 1000);
+	}
+
 	function fillDemoCredentials(type: ParticipantType) {
+		if (lockoutSecondsLeft > 0) return;
 		const account = DEMO_ACCOUNTS.find((a) => a.type === type);
 		if (!account) return;
 		username = account.username;
@@ -29,8 +85,21 @@
 		errorMsg = '';
 	}
 
-	function handleSubmit(e: Event) {
+	function recordFailure(message: string) {
+		failedAttempts += 1;
+		if (failedAttempts >= MAX_LOGIN_ATTEMPTS) {
+			errorMsg = `Batas ${MAX_LOGIN_ATTEMPTS} kali percobaan login tercapai. Silakan tunggu ${LOCKOUT_SECONDS} detik sebelum mencoba lagi.`;
+			startLockout();
+		} else {
+			const sisa = MAX_LOGIN_ATTEMPTS - failedAttempts;
+			errorMsg = `${message} (Sisa percobaan: ${sisa}x)`;
+		}
+		refreshCaptcha();
+	}
+
+	async function handleSubmit(e: Event) {
 		e.preventDefault();
+		if (lockoutSecondsLeft > 0 || isSubmitting) return;
 		errorMsg = '';
 
 		if (!username.trim() || !password.trim()) {
@@ -38,19 +107,27 @@
 			return;
 		}
 
-		if (captchaInput.trim() !== captchaCode) {
-			errorMsg = 'Kode Captcha tidak sesuai. Silakan periksa dan coba kembali.';
-			refreshCaptcha();
+		if (!captchaCode || captchaInput.trim() !== captchaCode) {
+			recordFailure('Kode Captcha tidak sesuai.');
 			return;
 		}
 
 		isSubmitting = true;
-		setTimeout(() => {
+		try {
+			const res = await assessmentApi.login({
+				username,
+				password,
+				participantTypeHint: selectedDemoType
+			});
+			failedAttempts = 0;
 			assessment.agreeGuidelines();
-			assessment.login(username, selectedDemoType);
-			isSubmitting = false;
+			assessment.login(res.username, res.participantType);
 			goto('/', { replaceState: true });
-		}, 350);
+		} catch (err) {
+			recordFailure(err instanceof Error ? err.message : 'Gagal memverifikasi akun.');
+		} finally {
+			isSubmitting = false;
+		}
 	}
 </script>
 
@@ -155,14 +232,27 @@
 				</span>
 				<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
 					<div class="relative h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center select-none overflow-hidden">
-						<svg class="absolute inset-0 w-full h-full pointer-events-none opacity-45" viewBox="0 0 240 64" fill="none" aria-hidden="true">
-							<path d="M0 36C48 18 96 54 144 30C182 12 212 44 240 28" stroke="#6366f1" stroke-width="2" />
-							<circle cx="38" cy="18" r="2.5" fill="#a855f7" />
-							<circle cx="195" cy="48" r="3" fill="#6366f1" />
-						</svg>
-						<span class="relative z-10 font-mono text-xl font-black text-indigo-600 dark:text-indigo-400 tracking-widest italic">
-							{captchaCode}
-						</span>
+						{#if captchaCode}
+							<svg class="w-full h-full pr-7 pointer-events-none" viewBox="0 0 240 64" fill="none" role="img" aria-label="Gambar kode captcha">
+								<path d="M0 36C48 18 96 54 144 30C182 12 212 44 240 28" stroke="#6366f1" stroke-opacity="0.45" stroke-width="2" />
+								<path d="M8 20C64 46 132 10 228 42" stroke="#a855f7" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="4 3" />
+								<circle cx="38" cy="18" r="2.5" fill="#a855f7" fill-opacity="0.5" />
+								<circle cx="195" cy="48" r="3" fill="#6366f1" fill-opacity="0.5" />
+								{#each captchaGlyphs as glyph}
+									<text
+										x={glyph.x}
+										y={glyph.y}
+										fill="currentColor"
+										class="text-indigo-600 dark:text-indigo-400"
+										font-family="monospace"
+										font-weight="900"
+										font-size="24"
+										text-anchor="middle"
+										transform="rotate({glyph.rot} {glyph.x} {glyph.y})"
+									>{glyph.ch}</text>
+								{/each}
+							</svg>
+						{/if}
 						<button
 							type="button"
 							onclick={refreshCaptcha}
@@ -197,10 +287,13 @@
 
 				<button
 					type="submit"
-					disabled={isSubmitting}
+					disabled={isSubmitting || lockoutSecondsLeft > 0}
 					class="flex-1 py-3.5 px-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-70 disabled:cursor-not-allowed text-white rounded-2xl font-black text-sm shadow-lg shadow-indigo-600/30 hover:shadow-indigo-600/50 transition-all cursor-pointer active:scale-98 flex items-center justify-center gap-2"
 				>
-					{#if isSubmitting}
+					{#if lockoutSecondsLeft > 0}
+						<span class="material-symbols-outlined text-lg">lock_clock</span>
+						<span>Tunggu {lockoutSecondsLeft}d</span>
+					{:else if isSubmitting}
 						<span class="material-symbols-outlined text-lg animate-spin">progress_activity</span>
 						<span>Memverifikasi...</span>
 					{:else}

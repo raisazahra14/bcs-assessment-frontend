@@ -4,47 +4,78 @@
 	import TestHeader from '$lib/components/TestHeader.svelte';
 	import TestCompletionCard from '$lib/components/TestCompletionCard.svelte';
 	import { PAPI_QUESTIONS } from '$lib/data/papi';
+	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { assessment } from '$lib/stores/assessment.svelte';
+	import type { PapiPackageDto } from '$lib/types/assessment';
 	import {
 		attachBeforeUnloadGuard,
+		attachDialogFocusTrap,
+		hasOpenDialog,
 		readExamAutosave,
 		writeExamAutosave
 	} from '$lib/utils/exam';
 
 	type Stage = 'intro' | 'running' | 'completed';
 
+	let pkg = $state<PapiPackageDto | null>(null);
+	let loading = $state(true);
+	let loadError = $state<string | null>(null);
+
 	let stage = $state<Stage>('intro');
 	let currentIndex = $state(0);
 	let selectedAnswers = $state<Record<number, 'A' | 'B'>>({});
 	let showNavigator = $state(false);
+	let confirmFinishOpen = $state(false);
+	let drawerEl = $state<HTMLElement | null>(null);
 
-	const currentQ = $derived(PAPI_QUESTIONS[currentIndex]);
+	const questions = $derived(pkg?.items ?? PAPI_QUESTIONS);
+	const currentQ = $derived(questions[currentIndex]);
 	const answeredCount = $derived(Object.keys(selectedAnswers).length);
-	const unansweredCount = $derived(PAPI_QUESTIONS.length - answeredCount);
-	const progressPct = $derived(Math.round(((currentIndex + 1) / PAPI_QUESTIONS.length) * 100));
+	const unansweredCount = $derived(questions.length - answeredCount);
+	const progressPct = $derived(
+		questions.length > 0 ? Math.round((answeredCount / questions.length) * 100) : 0
+	);
+
+	async function loadPapi() {
+		loading = true;
+		loadError = null;
+		try {
+			const loaded = await assessmentApi.getPapiPackage();
+			pkg = loaded;
+
+			const parsed = readExamAutosave<{
+				stage: Stage;
+				currentIndex: number;
+				selectedAnswers: Record<number, 'A' | 'B'>;
+			}>(assessment.getAutosaveKey('papi'));
+
+			if (parsed) {
+				if (parsed.selectedAnswers && typeof parsed.selectedAnswers === 'object') {
+					selectedAnswers = parsed.selectedAnswers;
+				}
+				if (typeof parsed.currentIndex === 'number') {
+					currentIndex = Math.min(loaded.items.length - 1, Math.max(0, parsed.currentIndex));
+				}
+				if (parsed.stage === 'completed' || assessment.isTestCompleted('papi')) {
+					stage = 'completed';
+					return;
+				}
+				if (parsed.stage === 'running') {
+					stage = 'running';
+				}
+			}
+			if (assessment.isTestCompleted('papi')) {
+				stage = 'completed';
+			}
+		} catch (err) {
+			loadError = err instanceof Error ? err.message : 'Gagal memuat paket soal Personality.';
+		} finally {
+			loading = false;
+		}
+	}
 
 	onMount(() => {
-		const parsed = readExamAutosave<{
-			stage: Stage;
-			currentIndex: number;
-			selectedAnswers: Record<number, 'A' | 'B'>;
-		}>('bcs_papi_autosave');
-		if (parsed) {
-			if (parsed.selectedAnswers && typeof parsed.selectedAnswers === 'object') {
-				selectedAnswers = parsed.selectedAnswers;
-			}
-			if (typeof parsed.currentIndex === 'number') {
-				currentIndex = Math.min(PAPI_QUESTIONS.length - 1, Math.max(0, parsed.currentIndex));
-			}
-			if (parsed.stage === 'completed') {
-				stage = 'completed';
-			} else if (parsed.stage === 'running') {
-				stage = 'running';
-			}
-		}
-		if (assessment.isTestCompleted('papi')) {
-			stage = 'completed';
-		}
+		void loadPapi();
 	});
 
 	$effect(() => {
@@ -53,38 +84,52 @@
 	});
 
 	$effect(() => {
-		if (!showNavigator || typeof document === 'undefined') return;
-		const prevOverflow = document.body.style.overflow;
-		document.body.style.overflow = 'hidden';
-
-		function onKeyDown(e: KeyboardEvent) {
-			if (e.key === 'Escape') {
-				e.preventDefault();
-				showNavigator = false;
-			}
-		}
-
-		window.addEventListener('keydown', onKeyDown);
-		return () => {
-			document.body.style.overflow = prevOverflow;
-			window.removeEventListener('keydown', onKeyDown);
-		};
+		if (!showNavigator || !drawerEl) return;
+		return attachDialogFocusTrap(drawerEl, () => (showNavigator = false));
 	});
 
+	$effect(() => {
+		if (stage !== 'running') return;
+		function onKeyDown(e: KeyboardEvent) {
+			if (showNavigator || hasOpenDialog()) return;
+			const upper = e.key.toUpperCase();
+			if (upper === 'A' || e.key === '1') {
+				e.preventDefault();
+				chooseStatement('A');
+			} else if (upper === 'B' || e.key === '2') {
+				e.preventDefault();
+				chooseStatement('B');
+			} else if (e.key === 'ArrowLeft' && currentIndex > 0) {
+				e.preventDefault();
+				goToQuestion(currentIndex - 1);
+			} else if (e.key === 'ArrowRight' && currentIndex < questions.length - 1) {
+				e.preventDefault();
+				goToQuestion(currentIndex + 1);
+			}
+		}
+		window.addEventListener('keydown', onKeyDown);
+		return () => window.removeEventListener('keydown', onKeyDown);
+	});
+
+	function goToQuestion(idx: number) {
+		currentIndex = Math.min(questions.length - 1, Math.max(0, idx));
+		persistAutosave();
+	}
+
 	function selectQuestionFromNavigator(idx: number) {
-		currentIndex = idx;
+		goToQuestion(idx);
 		showNavigator = false;
 	}
 
 	function jumpToFirstUnanswered() {
-		const idx = PAPI_QUESTIONS.findIndex((q) => !selectedAnswers[q.num]);
+		const idx = questions.findIndex((q) => !selectedAnswers[q.num]);
 		if (idx !== -1) {
 			selectQuestionFromNavigator(idx);
 		}
 	}
 
 	function persistAutosave() {
-		writeExamAutosave('bcs_papi_autosave', {
+		writeExamAutosave(assessment.getAutosaveKey('papi'), {
 			stage,
 			currentIndex,
 			selectedAnswers,
@@ -101,7 +146,7 @@
 		assessment.setTestProgress('papi', {
 			status: 'in_progress',
 			answeredCount,
-			totalCount: PAPI_QUESTIONS.length
+			totalCount: questions.length
 		});
 		persistAutosave();
 	}
@@ -112,29 +157,44 @@
 		assessment.setTestProgress('papi', {
 			status: 'in_progress',
 			answeredCount: Object.keys(selectedAnswers).length,
-			totalCount: PAPI_QUESTIONS.length
+			totalCount: questions.length
 		});
 	}
 
 	function handleNext() {
-		if (currentIndex < PAPI_QUESTIONS.length - 1) {
-			currentIndex += 1;
+		if (currentIndex < questions.length - 1) {
+			goToQuestion(currentIndex + 1);
 		} else {
-			finishTest();
+			confirmFinishOpen = true;
 		}
 	}
 
 	function finishTest() {
 		if (stage === 'completed') return;
+		showNavigator = false;
 		stage = 'completed';
 		persistAutosave();
 		const count = Object.keys(selectedAnswers).length;
+		const summary = `${count}/${questions.length} pernyataan terjawab`;
+		const completedAt = new Date().toISOString();
 		assessment.completeTest(
 			'papi',
 			count,
-			PAPI_QUESTIONS.length,
-			`${count}/${PAPI_QUESTIONS.length} pernyataan terjawab`
+			questions.length,
+			summary,
+			assessment.participantType,
+			selectedAnswers
 		);
+		void assessmentApi.submitTestResult({
+			testId: 'papi',
+			participantType: assessment.participantType,
+			username: assessment.username,
+			answeredCount: count,
+			totalCount: questions.length,
+			answers: selectedAnswers,
+			completedAt,
+			summary
+		});
 	}
 </script>
 
@@ -143,7 +203,30 @@
 </svelte:head>
 
 <div class="min-h-screen flex flex-col">
-	{#if stage === 'intro'}
+	{#if loading}
+		<TestHeader title="Personality" subtitle="Memuat Pernyataan..." exitHref="/" />
+		<main class="flex-1 flex items-center justify-center p-6">
+			<div class="flex flex-col items-center gap-3 text-slate-500 dark:text-slate-400">
+				<span class="material-symbols-outlined text-3xl animate-spin text-indigo-600 dark:text-indigo-400">progress_activity</span>
+				<p class="text-xs font-bold">Menyiapkan modul Personality...</p>
+			</div>
+		</main>
+	{:else if loadError}
+		<TestHeader title="Personality" exitHref="/" />
+		<main class="flex-1 flex items-center justify-center p-6">
+			<div class="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-center space-y-4 shadow-lg">
+				<span class="material-symbols-outlined text-3xl text-rose-500">error</span>
+				<p class="text-sm font-bold text-slate-900 dark:text-white">{loadError}</p>
+				<button
+					type="button"
+					onclick={() => void loadPapi()}
+					class="px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+				>
+					Coba Lagi
+				</button>
+			</div>
+		</main>
+	{:else if stage === 'intro'}
 		<TestHeader title="Personality" subtitle="Petunjuk Pengerjaan (90 Pernyataan)" exitHref="/" />
 
 		<main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 md:px-8 py-6 md:py-12 flex items-center">
@@ -213,12 +296,14 @@
 	{:else if stage === 'running'}
 		<TestHeader
 			title="Personality"
-			subtitle="Pertanyaan {currentQ.num} dari {PAPI_QUESTIONS.length}"
-			progressBadge="{answeredCount} / {PAPI_QUESTIONS.length} Terjawab"
+			subtitle="Pertanyaan {currentQ.num} dari {questions.length}"
+			progressBadge="{answeredCount} / {questions.length} Terjawab"
 			showFinish={true}
+			bind:confirmFinishOpen
+			blockNavigation={true}
 			onFinish={finishTest}
 			{answeredCount}
-			totalCount={PAPI_QUESTIONS.length}
+			totalCount={questions.length}
 			itemUnit="pernyataan"
 			hasTimer={false}
 			exitHref="/"
@@ -229,7 +314,7 @@
 			<div class="space-y-2">
 				<div class="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
 					<span class="text-slate-700 dark:text-slate-200 tabular-nums">
-						Pertanyaan {currentQ.num} dari {PAPI_QUESTIONS.length}
+						Pertanyaan {currentQ.num} dari {questions.length}
 					</span>
 					<button
 						type="button"
@@ -239,10 +324,17 @@
 						class="text-indigo-600 dark:text-indigo-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
 					>
 						<span class="material-symbols-outlined text-base">grid_view</span>
-						<span>Navigator 90 Nomor</span>
+						<span>Navigator {questions.length} Nomor</span>
 					</button>
 				</div>
-				<div class="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+				<div
+					class="w-full h-2 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"
+					role="progressbar"
+					aria-valuenow={answeredCount}
+					aria-valuemin={0}
+					aria-valuemax={questions.length}
+					aria-label="Progres pernyataan terjawab"
+				>
 					<div
 						class="h-full bg-gradient-to-r from-indigo-500 to-purple-600 rounded-full transition-all duration-300"
 						style="width: {progressPct}%"
@@ -288,7 +380,7 @@
 					<button
 						type="button"
 						disabled={currentIndex === 0}
-						onclick={() => (currentIndex = Math.max(0, currentIndex - 1))}
+						onclick={() => goToQuestion(currentIndex - 1)}
 						class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold cursor-pointer"
 					>
 						<span class="material-symbols-outlined text-base">arrow_back</span>
@@ -300,9 +392,9 @@
 						onclick={handleNext}
 						class="inline-flex items-center gap-1.5 px-4 sm:px-6 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-[11px] sm:text-xs font-black shadow-md transition-all cursor-pointer"
 					>
-						<span>{currentIndex === PAPI_QUESTIONS.length - 1 ? 'Selesaikan Tes' : 'Selanjutnya'}</span>
+						<span>{currentIndex === questions.length - 1 ? 'Selesaikan Tes' : 'Selanjutnya'}</span>
 						<span class="material-symbols-outlined text-base">
-							{currentIndex === PAPI_QUESTIONS.length - 1 ? 'check_circle' : 'arrow_forward'}
+							{currentIndex === questions.length - 1 ? 'check_circle' : 'arrow_forward'}
 						</span>
 					</button>
 				</div>
@@ -323,6 +415,7 @@
 				></button>
 
 				<div
+					bind:this={drawerEl}
 					id="papi-navigator-drawer"
 					role="dialog"
 					aria-modal="true"
@@ -371,7 +464,7 @@
 					<!-- Scrollable 90-Number Grid -->
 					<div class="flex-1 overflow-y-auto p-4 sm:p-5">
 						<div class="grid grid-cols-6 gap-2">
-							{#each PAPI_QUESTIONS as q, idx}
+							{#each questions as q, idx}
 								{@const ans = selectedAnswers[q.num]}
 								{@const isCur = idx === currentIndex}
 								<button
@@ -412,7 +505,7 @@
 			testTitle="Tes Personality"
 			message="Seluruh jawaban Anda telah tercatat dengan aman di sistem BCS Assessment PT Buana Centra Swakarsa untuk proses scoring profil kerja berikutnya."
 			summaryLabel="Total Pernyataan Terjawab"
-			summaryValue="{Math.max(answeredCount, assessment.getTestProgress('papi').answeredCount)} / {PAPI_QUESTIONS.length} Pernyataan"
+			summaryValue="{Math.max(answeredCount, assessment.getTestProgress('papi').answeredCount)} / {questions.length} Pernyataan"
 		/>
 	{/if}
 </div>

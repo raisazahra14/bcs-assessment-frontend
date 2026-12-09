@@ -60,7 +60,7 @@ export interface CfitPuzzleView {
 	correctKeys: string[];
 }
 
-function seriesStemSvg(qIndex: number): CfitPuzzleView {
+function seriesStemSvg(qIndex: number, customLabel?: string): CfitPuzzleView {
 	const variant = qIndex % 3;
 	const keys = ['A', 'B', 'C', 'D', 'E', 'F'];
 	const correctIdx = (qIndex * 2 + 2) % 6;
@@ -115,7 +115,7 @@ function seriesStemSvg(qIndex: number): CfitPuzzleView {
 		.concat([renderFrame(-1, 320, undefined, true)])
 		.join('');
 
-	const wrongSteps = [0, 1, 2, 4, 5].map((d) => (3 + d) % 6);
+	const wrongSteps = [1, 2, 3, 4, 5].map((d) => (3 + d) % 6);
 	let wPtr = 0;
 
 	const optionFrames = keys
@@ -132,11 +132,13 @@ function seriesStemSvg(qIndex: number): CfitPuzzleView {
 					<path d="M0 17V-17M0 -10L-6 -16M0 -10L6 -16M0 -2L7 -7M0 5L-7 0" stroke="#6366f1" stroke-width="2.5" stroke-linecap="round"/>
 				</g>`;
 			} else if (variant === 1) {
-				const bars = (stepVal % 5) + 1;
+				const bars = stepVal + 1;
+				const stepWidth = 7;
+				const startX = cx - ((bars - 1) * stepWidth) / 2 - 2.25;
 				fig = Array.from({ length: bars }, (_, b) => {
-					const h = 8 + b * 5;
-					const bx = cx - 18 + b * 7.5;
-					return `<rect x="${bx}" y="${cy + 16 - h}" width="5" height="${h}" rx="1.5" fill="${b === bars - 1 ? '#f59e0b' : '#6366f1'}"/>`;
+					const h = 8 + b * 4.5;
+					const bx = startX + b * stepWidth;
+					return `<rect x="${bx}" y="${cy + 16 - h}" width="4.5" height="${h}" rx="1.5" fill="${b === bars - 1 ? '#f59e0b' : '#6366f1'}"/>`;
 				}).join('');
 			} else {
 				const pos: [number, number][] = [
@@ -159,7 +161,7 @@ function seriesStemSvg(qIndex: number): CfitPuzzleView {
 		.join('');
 
 	const stimulusHtml = `<svg viewBox="0 0 556 226" class="w-full max-w-2xl h-auto text-slate-800 dark:text-slate-100" aria-hidden="true">
-		<text x="20" y="98" fill="currentColor" opacity="0.65" font-family="sans-serif" font-weight="700" font-size="11">DERET SOAL ${qIndex + 1}</text>
+		<text x="20" y="98" fill="currentColor" opacity="0.65" font-family="sans-serif" font-weight="700" font-size="11">${customLabel ?? `DERET SOAL ${qIndex + 1}`}</text>
 		${stemFrames}
 		<line x1="16" y1="108" x2="540" y2="108" stroke="currentColor" stroke-opacity="0.15" stroke-width="1"/>
 		${optionFrames}
@@ -392,4 +394,11 @@ export function getCfitPuzzle(subtestId: number, qIndex: number): CfitPuzzleView
 	if (subtestId === 1) return classificationSvg(qIndex);
 	if (subtestId === 2) return matrixSvg(qIndex);
 	return topologySvg(qIndex);
+}
+
+export function getCfitExample(subtestId: number): CfitPuzzleView {
+	if (subtestId === 0) return seriesStemSvg(7, 'CONTOH DERET');
+	if (subtestId === 1) return classificationSvg(7);
+	if (subtestId === 2) return matrixSvg(7);
+	return topologySvg(7);
 }

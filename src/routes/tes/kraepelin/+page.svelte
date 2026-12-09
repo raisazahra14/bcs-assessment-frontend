@@ -9,17 +9,31 @@
 		SECONDS_PER_COL,
 		TOTAL_COLS
 	} from '$lib/data/kraepelin';
+	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { assessment } from '$lib/stores/assessment.svelte';
+	import type { KraepelinBankDto } from '$lib/types/assessment';
 	import {
 		attachBeforeUnloadGuard,
+		hasOpenDialog,
 		readExamAutosave,
 		writeExamAutosave
 	} from '$lib/utils/exam';
 
 	type Stage = 'intro' | 'running' | 'completed';
 
+	let bank = $state<KraepelinBankDto | null>(null);
+	let loading = $state(true);
+	let loadError = $state<string | null>(null);
+
 	let stage = $state<Stage>('intro');
 	let showNumpad = $state(true);
+	let confirmFinishOpen = $state(false);
+
+	const columns = $derived(bank?.columns ?? KRAEPELIN_COLUMNS);
+	const totalCols = $derived(bank?.totalCols ?? TOTAL_COLS);
+	const rowsPerCol = $derived(bank?.rowsPerCol ?? ROWS_PER_COL);
+	const secondsPerCol = $derived(bank?.secondsPerCol ?? SECONDS_PER_COL);
+	const colsPerSession = $derived(bank?.colsPerSession ?? COLS_PER_SESSION);
 
 	// Answer map: key = `${colIdx}-${rowIdx}`
 	let answers = $state<Record<string, string>>({});
@@ -36,6 +50,7 @@
 	// Non-reactive wall-clock tracking to avoid timer drift
 	let colStartedAt = 0;
 	let colBaseRemainingMs = SECONDS_PER_COL * 1000;
+	let activeColEndsAt: number | null = null;
 	let inputGuardUntil = 0;
 
 	// Transient UX feedback cues
@@ -45,8 +60,8 @@
 	let arrivalPulseTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const visibleStartCol = $derived(Math.max(1, activeColIndex));
-	const visibleEndCol = $derived(Math.min(TOTAL_COLS, activeColIndex + 2));
-	const progressPct = $derived(Math.round(((activeColIndex + 1) / TOTAL_COLS) * 100));
+	const visibleEndCol = $derived(Math.min(totalCols, activeColIndex + 2));
+	const progressPct = $derived(Math.round(((furthestColIndex + 1) / totalCols) * 100));
 	const isReviewingEarlier = $derived(
 		activeColIndex < furthestColIndex && !lockedCols[activeColIndex]
 	);
@@ -66,7 +81,7 @@
 			const [cStr, rStr] = key.split('-');
 			const c = Number(cStr);
 			const r = Number(rStr);
-			const col = KRAEPELIN_COLUMNS[c];
+			const col = columns[c];
 			if (!col || r + 1 >= col.length) return false;
 			return String((col[r] + col[r + 1]) % 10) === val;
 		}).length
@@ -75,56 +90,128 @@
 		totalAnswered > 0 ? Math.round((correctAnswered / totalAnswered) * 100) : 0
 	);
 
+	async function loadKraepelin() {
+		loading = true;
+		loadError = null;
+		try {
+			const loaded = await assessmentApi.getKraepelinBank();
+			bank = loaded;
+
+			const parsed = readExamAutosave<{
+				stage: Stage;
+				answers: Record<string, string>;
+				colRemainingMs: number[];
+				lockedCols: boolean[];
+				activeColIndex: number;
+				furthestColIndex: number;
+				activeColEndsAt: number | null;
+			}>(assessment.getAutosaveKey('kraepelin'));
+
+			colRemainingMs = Array.from({ length: loaded.totalCols }, () => loaded.secondsPerCol * 1000);
+			lockedCols = Array.from({ length: loaded.totalCols }, () => false);
+			activeRow = loaded.rowsPerCol - 2;
+
+			if (parsed) {
+				if (parsed.answers && typeof parsed.answers === 'object') {
+					answers = parsed.answers;
+				}
+				if (
+					Array.isArray(parsed.colRemainingMs) &&
+					parsed.colRemainingMs.length === loaded.totalCols &&
+					parsed.colRemainingMs.every((n: unknown) => typeof n === 'number' && Number.isFinite(n))
+				) {
+					colRemainingMs = parsed.colRemainingMs.map((n: number) =>
+						Math.max(0, Math.min(loaded.secondsPerCol * 1000, n))
+					);
+				}
+				if (
+					Array.isArray(parsed.lockedCols) &&
+					parsed.lockedCols.length === loaded.totalCols &&
+					parsed.lockedCols.every((b: unknown) => typeof b === 'boolean')
+				) {
+					lockedCols = parsed.lockedCols;
+				}
+				if (
+					typeof parsed.activeColIndex === 'number' &&
+					Number.isInteger(parsed.activeColIndex) &&
+					parsed.activeColIndex >= 0 &&
+					parsed.activeColIndex < loaded.totalCols
+				) {
+					activeColIndex = parsed.activeColIndex;
+				}
+				if (
+					typeof parsed.furthestColIndex === 'number' &&
+					Number.isInteger(parsed.furthestColIndex) &&
+					parsed.furthestColIndex >= 0 &&
+					parsed.furthestColIndex < loaded.totalCols
+				) {
+					furthestColIndex = Math.max(activeColIndex, parsed.furthestColIndex);
+				} else {
+					furthestColIndex = activeColIndex;
+				}
+				if (typeof parsed.activeColEndsAt === 'number' && Number.isFinite(parsed.activeColEndsAt)) {
+					activeColEndsAt = parsed.activeColEndsAt;
+				}
+
+				if (assessment.isTestCompleted('kraepelin') || parsed.stage === 'completed') {
+					stage = 'completed';
+					return;
+				}
+
+				if (parsed.stage === 'running') {
+					const now = Date.now();
+					while (activeColEndsAt !== null && activeColEndsAt <= now) {
+						const expiredAt = activeColEndsAt;
+						colRemainingMs[activeColIndex] = 0;
+						lockedCols[activeColIndex] = true;
+						const nextIdx = findNextUnlockedCol(activeColIndex);
+						if (nextIdx !== null) {
+							activeColIndex = nextIdx;
+							furthestColIndex = Math.max(furthestColIndex, nextIdx);
+							activeColEndsAt = expiredAt + colRemainingMs[nextIdx];
+						} else {
+							activeColEndsAt = null;
+							finishTest();
+							return;
+						}
+					}
+
+					if (lockedCols[activeColIndex]) {
+						const nextIdx = findNextUnlockedCol(activeColIndex) ?? findNextUnlockedCol(-1);
+						if (nextIdx === null) {
+							finishTest();
+							return;
+						}
+						activeColIndex = nextIdx;
+						furthestColIndex = Math.max(furthestColIndex, nextIdx);
+						activeColEndsAt = now + colRemainingMs[nextIdx];
+					} else if (activeColEndsAt === null) {
+						activeColEndsAt = now + colRemainingMs[activeColIndex];
+					}
+
+					const rem = Math.max(0, activeColEndsAt - now);
+					colRemainingMs[activeColIndex] = rem;
+					colBaseRemainingMs = rem;
+					colStartedAt = now;
+					activeRow = getResumeRow(activeColIndex);
+					stage = 'running';
+					persistAutosave();
+					return;
+				}
+			}
+
+			if (assessment.isTestCompleted('kraepelin')) {
+				stage = 'completed';
+			}
+		} catch (err) {
+			loadError = err instanceof Error ? err.message : 'Gagal memuat bank angka Performance.';
+		} finally {
+			loading = false;
+		}
+	}
+
 	onMount(() => {
-		const parsed = readExamAutosave<{
-			answers: Record<string, string>;
-			colRemainingMs: number[];
-			lockedCols: boolean[];
-			activeColIndex: number;
-			furthestColIndex: number;
-		}>('bcs_kraepelin_autosave');
-		if (parsed) {
-			if (parsed.answers && typeof parsed.answers === 'object') {
-				answers = parsed.answers;
-			}
-			if (
-				Array.isArray(parsed.colRemainingMs) &&
-				parsed.colRemainingMs.length === TOTAL_COLS &&
-				parsed.colRemainingMs.every((n: unknown) => typeof n === 'number' && Number.isFinite(n))
-			) {
-				colRemainingMs = parsed.colRemainingMs.map((n: number) =>
-					Math.max(0, Math.min(SECONDS_PER_COL * 1000, n))
-				);
-			}
-			if (
-				Array.isArray(parsed.lockedCols) &&
-				parsed.lockedCols.length === TOTAL_COLS &&
-				parsed.lockedCols.every((b: unknown) => typeof b === 'boolean')
-			) {
-				lockedCols = parsed.lockedCols;
-			}
-			if (
-				typeof parsed.activeColIndex === 'number' &&
-				Number.isInteger(parsed.activeColIndex) &&
-				parsed.activeColIndex >= 0 &&
-				parsed.activeColIndex < TOTAL_COLS
-			) {
-				activeColIndex = parsed.activeColIndex;
-			}
-			if (
-				typeof parsed.furthestColIndex === 'number' &&
-				Number.isInteger(parsed.furthestColIndex) &&
-				parsed.furthestColIndex >= 0 &&
-				parsed.furthestColIndex < TOTAL_COLS
-			) {
-				furthestColIndex = Math.max(activeColIndex, parsed.furthestColIndex);
-			} else {
-				furthestColIndex = activeColIndex;
-			}
-		}
-		if (assessment.isTestCompleted('kraepelin')) {
-			stage = 'completed';
-		}
+		void loadKraepelin();
 	});
 
 	onDestroy(() => {
@@ -148,10 +235,20 @@
 		return attachBeforeUnloadGuard(() => stage === 'running');
 	});
 
+	// Auto-scroll active pair cell smoothly into view on column/row transitions
+	$effect(() => {
+		if (stage !== 'running' || typeof document === 'undefined') return;
+		const col = activeColIndex;
+		const row = activeRow;
+		const el = document.querySelector<HTMLElement>(`[data-kraepelin-cell="${col}-${row}"]`);
+		el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+	});
+
 	// Keyboard input listener during running stage
 	$effect(() => {
 		if (stage !== 'running') return;
 		function onKeyDown(e: KeyboardEvent) {
+			if (hasOpenDialog()) return;
 			if (/^[0-9]$/.test(e.key)) {
 				e.preventDefault();
 				submitDigit(e.key);
@@ -186,7 +283,7 @@
 	}
 
 	function getResumeRow(colIdx: number): number {
-		for (let r = ROWS_PER_COL - 2; r >= 0; r--) {
+		for (let r = rowsPerCol - 2; r >= 0; r--) {
 			if (answers[`${colIdx}-${r}`] === undefined) {
 				return r;
 			}
@@ -195,7 +292,7 @@
 	}
 
 	function findNextUnlockedCol(fromIdx: number): number | null {
-		for (let i = fromIdx + 1; i < TOTAL_COLS; i++) {
+		for (let i = fromIdx + 1; i < totalCols; i++) {
 			if (!lockedCols[i]) return i;
 		}
 		return null;
@@ -204,6 +301,7 @@
 	function snapshotCurrentColTime(): number {
 		const remaining = Math.max(0, colBaseRemainingMs - (Date.now() - colStartedAt));
 		colRemainingMs[activeColIndex] = remaining;
+		activeColEndsAt = null;
 		if (remaining <= 0) {
 			lockedCols[activeColIndex] = true;
 		}
@@ -211,12 +309,14 @@
 	}
 
 	function persistAutosave() {
-		writeExamAutosave('bcs_kraepelin_autosave', {
+		writeExamAutosave(assessment.getAutosaveKey('kraepelin'), {
+			stage,
 			activeColIndex,
 			furthestColIndex,
 			activeRow,
 			colRemainingMs: [...colRemainingMs],
 			lockedCols: [...lockedCols],
+			activeColEndsAt,
 			answers,
 			updatedAt: Date.now()
 		});
@@ -226,7 +326,7 @@
 		targetIdx: number,
 		options?: { row?: number; isAutoTimeout?: boolean }
 	) {
-		if (targetIdx < 0 || targetIdx >= TOTAL_COLS || lockedCols[targetIdx]) return;
+		if (targetIdx < 0 || targetIdx >= totalCols || lockedCols[targetIdx]) return;
 		activeColIndex = targetIdx;
 		if (targetIdx > furthestColIndex) {
 			furthestColIndex = targetIdx;
@@ -234,6 +334,7 @@
 		activeRow = options?.row ?? getResumeRow(targetIdx);
 		colBaseRemainingMs = colRemainingMs[targetIdx];
 		colStartedAt = Date.now();
+		activeColEndsAt = colStartedAt + colBaseRemainingMs;
 		triggerArrivalPulse(targetIdx);
 
 		if (options?.isAutoTimeout) {
@@ -242,8 +343,8 @@
 
 		assessment.setTestProgress('kraepelin', {
 			status: 'in_progress',
-			answeredCount: Math.min(TOTAL_COLS, furthestColIndex + 1),
-			totalCount: TOTAL_COLS
+			answeredCount: Math.min(totalCols, furthestColIndex + 1),
+			totalCount: totalCols
 		});
 		persistAutosave();
 	}
@@ -252,6 +353,7 @@
 		if (stage !== 'running') return;
 		colRemainingMs[activeColIndex] = 0;
 		lockedCols[activeColIndex] = true;
+		activeColEndsAt = null;
 		const expiredNum = activeColIndex + 1;
 		const nextIdx = findNextUnlockedCol(activeColIndex);
 		if (nextIdx !== null) {
@@ -275,8 +377,8 @@
 				answers = {};
 				activeColIndex = 0;
 				furthestColIndex = 0;
-				colRemainingMs = Array.from({ length: TOTAL_COLS }, () => SECONDS_PER_COL * 1000);
-				lockedCols = Array.from({ length: TOTAL_COLS }, () => false);
+				colRemainingMs = Array.from({ length: totalCols }, () => secondsPerCol * 1000);
+				lockedCols = Array.from({ length: totalCols }, () => false);
 			}
 		}
 		if (activeColIndex > furthestColIndex) {
@@ -285,11 +387,12 @@
 		activeRow = getResumeRow(activeColIndex);
 		colBaseRemainingMs = colRemainingMs[activeColIndex];
 		colStartedAt = Date.now();
+		activeColEndsAt = colStartedAt + colBaseRemainingMs;
 		stage = 'running';
 		assessment.setTestProgress('kraepelin', {
 			status: 'in_progress',
-			answeredCount: Math.min(TOTAL_COLS, furthestColIndex + 1),
-			totalCount: TOTAL_COLS
+			answeredCount: Math.min(totalCols, furthestColIndex + 1),
+			totalCount: totalCols
 		});
 		persistAutosave();
 	}
@@ -328,7 +431,7 @@
 			return;
 		}
 
-		if (activeRow < ROWS_PER_COL - 2) {
+		if (activeRow < rowsPerCol - 2) {
 			activeRow += 1;
 			const copy = { ...answers };
 			delete copy[`${activeColIndex}-${activeRow}`];
@@ -343,6 +446,7 @@
 			delete copy[`${activeColIndex}-${activeRow}`];
 			answers = copy;
 			persistAutosave();
+			return;
 		}
 
 		if (activeColIndex > 0 && !lockedCols[activeColIndex - 1]) {
@@ -358,15 +462,15 @@
 	}
 
 	function handleReviewCol(colIdx: number, row?: number) {
-		if (stage !== 'running' || colIdx < 0 || colIdx >= TOTAL_COLS || lockedCols[colIdx]) return;
+		if (stage !== 'running' || colIdx < 0 || colIdx >= totalCols || lockedCols[colIdx]) return;
 		snapshotCurrentColTime();
-		switchToCol(colIdx, { row: row !== undefined ? Math.min(row, ROWS_PER_COL - 2) : 0 });
+		switchToCol(colIdx, { row: row !== undefined ? Math.min(row, rowsPerCol - 2) : 0 });
 	}
 
 	function handleSelectRow(colIdx: number, rIdx: number) {
 		if (stage !== 'running') return;
 		if (colIdx !== activeColIndex || lockedCols[colIdx]) return;
-		activeRow = Math.min(rIdx, ROWS_PER_COL - 2);
+		activeRow = Math.min(rIdx, rowsPerCol - 2);
 	}
 
 	function handleNextCol() {
@@ -384,7 +488,7 @@
 		if (stage !== 'running') return;
 		snapshotCurrentColTime();
 		let target: number | null = null;
-		for (let i = activeColIndex + COLS_PER_SESSION; i < TOTAL_COLS; i++) {
+		for (let i = activeColIndex + colsPerSession; i < totalCols; i++) {
 			if (!lockedCols[i]) {
 				target = i;
 				break;
@@ -412,14 +516,29 @@
 	function finishTest() {
 		if (stage === 'completed') return;
 		stage = 'completed';
+		activeColEndsAt = null;
 		persistAutosave();
 		const touchedCols = new Set(Object.keys(answers).map((k) => k.split('-')[0])).size;
+		const summary = `${totalAnswered} penjumlahan (${accuracyPct}% akurat)`;
+		const completedAt = new Date().toISOString();
 		assessment.completeTest(
 			'kraepelin',
-			Math.max(1, touchedCols),
-			TOTAL_COLS,
-			`${totalAnswered} penjumlahan (${accuracyPct}% akurat)`
+			touchedCols,
+			totalCols,
+			summary,
+			assessment.participantType,
+			answers
 		);
+		void assessmentApi.submitTestResult({
+			testId: 'kraepelin',
+			participantType: assessment.participantType,
+			username: assessment.username,
+			answeredCount: touchedCols,
+			totalCount: totalCols,
+			answers,
+			completedAt,
+			summary
+		});
 	}
 </script>
 
@@ -428,7 +547,30 @@
 </svelte:head>
 
 <div class="min-h-screen flex flex-col">
-	{#if stage === 'intro'}
+	{#if loading}
+		<TestHeader title="Performance" subtitle="Memuat Bank Angka..." exitHref="/" />
+		<main class="flex-1 flex items-center justify-center p-6">
+			<div class="flex flex-col items-center gap-3 text-slate-500 dark:text-slate-400">
+				<span class="material-symbols-outlined text-3xl animate-spin text-indigo-600 dark:text-indigo-400">progress_activity</span>
+				<p class="text-xs font-bold">Menyiapkan modul Performance...</p>
+			</div>
+		</main>
+	{:else if loadError}
+		<TestHeader title="Performance" exitHref="/" />
+		<main class="flex-1 flex items-center justify-center p-6">
+			<div class="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-center space-y-4 shadow-lg">
+				<span class="material-symbols-outlined text-3xl text-rose-500">error</span>
+				<p class="text-sm font-bold text-slate-900 dark:text-white">{loadError}</p>
+				<button
+					type="button"
+					onclick={() => void loadKraepelin()}
+					class="px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+				>
+					Coba Lagi
+				</button>
+			</div>
+		</main>
+	{:else if stage === 'intro'}
 		<TestHeader title="Performance" subtitle="Tes Kecepatan, Ketelitian & Ketahanan" exitHref="/" />
 
 		<main class="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-4 md:px-8 py-6 md:py-8 space-y-6 md:space-y-8">
@@ -524,12 +666,14 @@
 		<TestHeader
 			title="Performance"
 			subtitle="Kerjakan dari Bawah ke Atas"
-			progressBadge="Kolom {activeColIndex + 1} / {TOTAL_COLS}"
+			progressBadge="Kolom {activeColIndex + 1} / {totalCols}"
 			progressIcon="view_column"
 			showFinish={true}
+			bind:confirmFinishOpen
+			blockNavigation={true}
 			onFinish={finishTest}
 			answeredCount={touchedColsCount}
-			totalCount={TOTAL_COLS}
+			totalCount={totalCols}
 			itemUnit="kolom"
 			exitHref="/"
 		>
@@ -537,18 +681,22 @@
 				<button
 					type="button"
 					onclick={() => (showNumpad = !showNumpad)}
-					class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+					aria-label={showNumpad ? 'Sembunyikan Numpad' : 'Tampilkan Numpad'}
+					title={showNumpad ? 'Sembunyikan Numpad' : 'Tampilkan Numpad'}
+					class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
 				>
 					<span class="material-symbols-outlined text-base">dialpad</span>
-					<span>Numpad</span>
+					<span class="hidden md:inline">Numpad</span>
 				</button>
 				<button
 					type="button"
 					onclick={toggleFullscreen}
-					class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
+					aria-label="Layar penuh"
+					title="Mode Layar Penuh"
+					class="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold cursor-pointer"
 				>
 					<span class="material-symbols-outlined text-base">fullscreen</span>
-					<span>Fullscreen</span>
+					<span class="hidden md:inline">Fullscreen</span>
 				</button>
 			{/snippet}
 		</TestHeader>
@@ -559,7 +707,7 @@
 				<div class="space-y-2 min-w-0">
 					<div class="flex flex-wrap items-center gap-2">
 						<p class="text-sm font-black text-slate-900 dark:text-white">
-							Kolom {activeColIndex + 1} dari {TOTAL_COLS}
+							Kolom {activeColIndex + 1} dari {totalCols}
 						</p>
 						<span class="text-xs font-semibold text-slate-500 dark:text-slate-400">
 							(Tampil: Kolom {visibleStartCol}–{visibleEndCol})
@@ -578,9 +726,9 @@
 					<div
 						class="h-2 w-full sm:w-72 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden"
 						role="progressbar"
-						aria-valuenow={activeColIndex + 1}
+						aria-valuenow={furthestColIndex + 1}
 						aria-valuemin={1}
-						aria-valuemax={TOTAL_COLS}
+						aria-valuemax={totalCols}
 						aria-label="Progres kolom tes Performance"
 					>
 						<div
@@ -623,7 +771,7 @@
 							</p>
 						</div>
 
-						{#each KRAEPELIN_COLUMNS as col, colIdx (colIdx)}
+						{#each columns as col, colIdx (colIdx)}
 							{@const rel = colIdx - activeColIndex}
 							{@const isCurrentCol = rel === 0}
 							{@const isLeftReviewCol = rel === -1}
@@ -707,6 +855,7 @@
 											{#if isCurrentCol && !isLocked}
 												<button
 													type="button"
+													data-kraepelin-cell="{colIdx}-{rIdx}"
 													onclick={() => handleSelectRow(colIdx, rIdx)}
 													class="w-full h-6 px-1 sm:px-2 flex items-center justify-center font-mono text-xs sm:text-sm md:text-base tabular-nums rounded-md cursor-pointer transition-colors {isTarget
 														? 'bg-indigo-600 text-white font-black'
@@ -776,7 +925,7 @@
 			{#if showNumpad}
 				<section
 					aria-label="Number keypad"
-					class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-3 sm:p-4 md:p-5 shadow-sm flex flex-wrap items-center justify-center gap-2 sm:gap-2.5"
+					class="sticky bottom-2 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-3 sm:p-4 md:p-5 shadow-lg flex flex-wrap items-center justify-center gap-2 sm:gap-2.5"
 				>
 					<div class="w-full sm:w-auto grid grid-cols-5 sm:grid-cols-10 gap-1.5 sm:gap-2">
 						{#each ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'] as d}

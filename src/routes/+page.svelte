@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
+	import { fade } from 'svelte/transition';
+	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { assessment } from '$lib/stores/assessment.svelte';
-	import type { SubmissionRecord } from '$lib/types/assessment';
+	import type { SubmissionRecord, TestId } from '$lib/types/assessment';
+	import { attachDialogFocusTrap } from '$lib/utils/exam';
 
 	const activeConfig = $derived(assessment.activeConfig);
 	const profileFields = $derived(assessment.getProfileFields(assessment.participantType));
@@ -14,24 +17,109 @@
 
 	let showProfileEditor = $state(false);
 	let profileSavedToast = $state(false);
+	let profileErrors = $state<Record<string, string>>({});
+	let isSubmittingAssessment = $state(false);
+	let submitError = $state('');
 	let submissionModal = $state<SubmissionRecord | null>(null);
+	let receiptDialogEl = $state<HTMLElement | null>(null);
+	let copiedReceipt = $state(false);
+	let showResetModal = $state(false);
+	let resetDialogEl = $state<HTMLElement | null>(null);
 
-	function handleSaveProfile(e: Event) {
+	$effect(() => {
+		if (!submissionModal || !receiptDialogEl) return;
+		return attachDialogFocusTrap(receiptDialogEl, () => (submissionModal = null));
+	});
+
+	$effect(() => {
+		if (!showResetModal || !resetDialogEl) return;
+		return attachDialogFocusTrap(resetDialogEl, () => (showResetModal = false));
+	});
+
+	async function handleSaveProfile(e: Event) {
 		e.preventDefault();
+		const errors = assessment.validateProfile(assessment.participantType);
+		profileErrors = errors;
+		if (Object.keys(errors).length > 0) {
+			profileSavedToast = false;
+			return;
+		}
+		const profileMap: Record<string, string> = {};
+		for (const f of profileFields) {
+			profileMap[f.label] = f.value;
+		}
+		await assessmentApi.updateProfile(assessment.participantType, profileMap);
 		profileSavedToast = true;
 		setTimeout(() => {
 			profileSavedToast = false;
 		}, 2500);
 	}
 
-	function handleSubmitAssessment() {
-		if (!isAllDone || activeSubmission) return;
+	async function handleSubmitAssessment() {
+		if (!isAllDone || activeSubmission || isSubmittingAssessment) return;
+		const errors = assessment.validateProfile(assessment.participantType);
+		if (Object.keys(errors).length > 0) {
+			profileErrors = errors;
+			showProfileEditor = true;
+			submitError = 'Lengkapi data diri Anda yang masih belum valid sebelum mengirim hasil.';
+			return;
+		}
+		submitError = '';
+		isSubmittingAssessment = true;
 		showProfileEditor = false;
-		const rec = assessment.submitAssessment(assessment.participantType);
-		submissionModal = rec;
+		try {
+			const profileMap: Record<string, string> = {};
+			for (const f of profileFields) {
+				profileMap[f.label] = f.value;
+			}
+			const testAnswers: Partial<Record<TestId, Record<string, unknown>>> = {};
+			for (const test of activeConfig.tests) {
+				const prog = assessment.getTestProgress(test.id);
+				if (prog.answers) {
+					testAnswers[test.id] = prog.answers;
+				}
+			}
+			const receipt = await assessmentApi.finalizeAssessment({
+				participantType: assessment.participantType,
+				username: assessment.username,
+				candidateName: assessment.candidateName,
+				candidateCode: activeConfig.code,
+				profile: profileMap,
+				completedTests: activeConfig.tests.map((t) => t.id),
+				testAnswers
+			});
+			const saved = assessment.submitAssessment(assessment.participantType, receipt);
+			if (saved) {
+				submissionModal = saved;
+			}
+		} catch (err) {
+			submitError = err instanceof Error ? err.message : 'Gagal mengirim hasil asesmen.';
+		} finally {
+			isSubmittingAssessment = false;
+		}
 	}
 
-	function handleResetDemo() {
+	async function copyReceiptId(receiptId: string) {
+		if (typeof navigator === 'undefined' || !navigator.clipboard) return;
+		try {
+			await navigator.clipboard.writeText(receiptId);
+			copiedReceipt = true;
+			setTimeout(() => {
+				copiedReceipt = false;
+			}, 2000);
+		} catch {
+			// Ignore clipboard permission errors
+		}
+	}
+
+	function printReceipt() {
+		if (typeof window !== 'undefined') {
+			window.print();
+		}
+	}
+
+	function confirmResetDemo() {
+		showResetModal = false;
 		assessment.resetDemo();
 		goto('/panduan', { replaceState: true });
 	}
@@ -107,7 +195,7 @@
 
 		<button
 			type="button"
-			onclick={handleResetDemo}
+			onclick={() => (showResetModal = true)}
 			title="Reset progres simulasi dan kembali ke halaman panduan"
 			class="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0"
 		>
@@ -152,15 +240,33 @@
 			<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
 				{#each profileFields.slice(0, 4) as field}
 					<div class="px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800/80">
-						<p class="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">{field.label}</p>
+						<p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{field.label}</p>
 						<p class="text-xs font-bold text-slate-800 dark:text-slate-200 truncate mt-0.5">{field.value}</p>
 					</div>
 				{/each}
 			</div>
+			{#if profileFields.length > 4}
+				<div class="flex justify-end">
+					{#if activeSubmission}
+						<span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+							+{profileFields.length - 4} kolom identitas lainnya tersimpan
+						</span>
+					{:else}
+						<button
+							type="button"
+							onclick={() => (showProfileEditor = true)}
+							class="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+						>
+							+{profileFields.length - 4} kolom identitas lainnya — klik untuk lihat & ubah
+						</button>
+					{/if}
+				</div>
+			{/if}
 		{:else}
 			<form onsubmit={handleSaveProfile} class="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800/80">
 				<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
 					{#each profileFields as field}
+						{@const fieldError = profileErrors[field.label]}
 						<label class="block space-y-1.5">
 							<span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
 								{field.label}
@@ -168,26 +274,41 @@
 							<input
 								type={field.type}
 								value={field.value}
-								oninput={(e) =>
+								aria-invalid={Boolean(fieldError)}
+								oninput={(e) => {
 									assessment.updateProfileField(
 										assessment.participantType,
 										field.label,
 										(e.currentTarget as HTMLInputElement).value
-									)}
-								class="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 focus:border-indigo-500 rounded-2xl py-2.5 px-3.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 font-medium"
+									);
+									if (fieldError) {
+										const nextErrs = { ...profileErrors };
+										delete nextErrs[field.label];
+										profileErrors = nextErrs;
+									}
+								}}
+								class="w-full bg-slate-50 dark:bg-slate-800/80 border {fieldError ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 dark:border-slate-700 focus:border-indigo-500 focus:ring-indigo-500/20'} rounded-2xl py-2.5 px-3.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 font-medium"
 							/>
+							{#if fieldError}
+								<span class="block text-[11px] font-semibold text-rose-600 dark:text-rose-400">{fieldError}</span>
+							{/if}
 						</label>
 					{/each}
 				</div>
 
-				<div class="flex items-center justify-between gap-3 pt-1">
-					{#if profileSavedToast}
+				<div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+					{#if Object.keys(profileErrors).length > 0}
+						<span class="inline-flex items-center gap-1.5 text-xs font-bold text-rose-600 dark:text-rose-400">
+							<span class="material-symbols-outlined text-base">error</span>
+							<span>Periksa kembali kolom yang masih belum valid.</span>
+						</span>
+					{:else if profileSavedToast}
 						<span class="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
 							<span class="material-symbols-outlined text-base">check_circle</span>
 							<span>Perubahan data diri tersimpan otomatis di perangkat Anda.</span>
 						</span>
 					{:else}
-						<span class="text-[11px] text-slate-400 dark:text-slate-500">Perubahan data disimpan secara otomatis.</span>
+						<span class="text-[11px] text-slate-500 dark:text-slate-400">Perubahan data disimpan secara otomatis.</span>
 					{/if}
 
 					<button
@@ -241,7 +362,7 @@
 						<!-- Top Badges -->
 						<div class="flex items-center justify-between gap-2 mb-3">
 							<span class="font-mono px-2.5 py-1 rounded-xl text-[10px] font-black uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-								{test.code ?? `TES 0${idx + 1}`}
+								{test.code ?? `TES 0${idx + 1}`}{#if test.version}<span class="ml-1 opacity-75">v{test.version}</span>{/if}
 							</span>
 
 							{#if activeSubmission}
@@ -367,14 +488,25 @@
 				<span>Lihat Bukti Pengiriman</span>
 			</button>
 		{:else if isAllDone}
-			<button
-				type="button"
-				onclick={handleSubmitAssessment}
-				class="w-full md:w-auto px-6 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-black shadow-lg shadow-indigo-600/25 flex items-center justify-center gap-2 shrink-0 cursor-pointer active:scale-95 transition-all"
-			>
-				<span class="material-symbols-outlined text-base">send</span>
-				<span>Kirim Hasil Asesmen</span>
-			</button>
+			<div class="flex flex-col items-end gap-2 w-full md:w-auto">
+				{#if submitError}
+					<p class="text-xs font-semibold text-rose-600 dark:text-rose-400">{submitError}</p>
+				{/if}
+				<button
+					type="button"
+					disabled={isSubmittingAssessment}
+					onclick={handleSubmitAssessment}
+					class="w-full md:w-auto px-6 py-3 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-70 text-white text-xs font-black shadow-lg shadow-indigo-600/25 flex items-center justify-center gap-2 shrink-0 cursor-pointer active:scale-95 transition-all"
+				>
+					{#if isSubmittingAssessment}
+						<span class="material-symbols-outlined text-base animate-spin">progress_activity</span>
+						<span>Mengirim...</span>
+					{:else}
+						<span class="material-symbols-outlined text-base">send</span>
+						<span>Kirim Hasil Asesmen</span>
+					{/if}
+				</button>
+			</div>
 		{:else}
 			<button
 				type="button"
@@ -414,18 +546,100 @@
 	</div>
 {/if}
 
+<!-- RESET CONFIRMATION MODAL -->
+{#if showResetModal}
+	<div
+		class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
+		transition:fade={{ duration: 150 }}
+	>
+		<button
+			type="button"
+			tabindex="-1"
+			aria-label="Tutup dialog reset simulasi"
+			onclick={() => (showResetModal = false)}
+			class="absolute inset-0 cursor-default"
+		></button>
+
+		<div
+			bind:this={resetDialogEl}
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby="reset-confirm-title"
+			class="relative z-10 w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-7 shadow-2xl space-y-5 text-center"
+		>
+			<div class="w-16 h-16 rounded-2xl mx-auto flex items-center justify-center bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/50 text-rose-600 dark:text-rose-400">
+				<span class="material-symbols-outlined text-3xl">restart_alt</span>
+			</div>
+
+			<div class="space-y-1.5">
+				<h2 id="reset-confirm-title" class="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight">
+					Reset Seluruh Simulasi?
+				</h2>
+				<p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+					Semua progres modul tes, jawaban sementara, perubahan data diri, dan bukti pengiriman pada perangkat ini akan dihapus permanen.
+				</p>
+			</div>
+
+			<div class="flex flex-col-reverse sm:flex-row items-center gap-2.5 pt-1">
+				<button
+					type="button"
+					onclick={() => (showResetModal = false)}
+					class="w-full sm:flex-1 py-2.5 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-all cursor-pointer"
+				>
+					Batal
+				</button>
+				<button
+					type="button"
+					onclick={confirmResetDemo}
+					class="w-full sm:flex-1 py-2.5 px-4 rounded-2xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black shadow-md transition-all cursor-pointer active:scale-95"
+				>
+					Ya, Reset Sekarang
+				</button>
+			</div>
+		</div>
+	</div>
+{/if}
+
 <!-- SUBMISSION RECEIPT MODAL -->
 {#if submissionModal}
-	<div class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-		<div role="dialog" aria-modal="true" aria-labelledby="receipt-title" class="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 md:p-8 shadow-2xl space-y-5 text-center">
+	<div
+		class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+		transition:fade={{ duration: 150 }}
+	>
+		<button
+			type="button"
+			tabindex="-1"
+			aria-label="Tutup bukti pengiriman"
+			onclick={() => (submissionModal = null)}
+			class="absolute inset-0 cursor-default print:hidden"
+		></button>
+
+		<div
+			bind:this={receiptDialogEl}
+			role="dialog"
+			aria-modal="true"
+			aria-labelledby="receipt-title"
+			class="print-receipt relative z-10 w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 md:p-8 shadow-2xl space-y-5 text-center"
+		>
 			<div class="w-16 h-16 rounded-3xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
 				<span class="material-symbols-outlined text-3xl fill">task_alt</span>
 			</div>
 
 			<div class="space-y-1.5">
-				<span class="font-mono text-[11px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">
-					{submissionModal.receiptId}
-				</span>
+				<div class="inline-flex items-center gap-2">
+					<span class="font-mono text-[11px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">
+						{submissionModal.receiptId}
+					</span>
+					<button
+						type="button"
+						onclick={() => submissionModal && copyReceiptId(submissionModal.receiptId)}
+						title="Salin nomor resi"
+						class="print:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold cursor-pointer transition-colors"
+					>
+						<span class="material-symbols-outlined text-xs">{copiedReceipt ? 'check' : 'content_copy'}</span>
+						<span>{copiedReceipt ? 'Tersalin' : 'Salin'}</span>
+					</button>
+				</div>
 				<h2 id="receipt-title" class="text-xl font-black text-slate-900 dark:text-white tracking-tight">
 					Asesmen Berhasil Dikirim!
 				</h2>
@@ -445,13 +659,23 @@
 				</div>
 			</div>
 
-			<button
-				type="button"
-				onclick={() => (submissionModal = null)}
-				class="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md transition-all cursor-pointer"
-			>
-				Tutup Ringkasan
-			</button>
+			<div class="print:hidden flex flex-col sm:flex-row items-center gap-2.5">
+				<button
+					type="button"
+					onclick={printReceipt}
+					class="w-full sm:flex-1 py-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+				>
+					<span class="material-symbols-outlined text-base">print</span>
+					<span>Cetak Bukti</span>
+				</button>
+				<button
+					type="button"
+					onclick={() => (submissionModal = null)}
+					class="w-full sm:flex-1 py-3 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md transition-all cursor-pointer"
+				>
+					Tutup Ringkasan
+				</button>
+			</div>
 		</div>
 	</div>
 {/if}

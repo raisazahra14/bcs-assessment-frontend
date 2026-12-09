@@ -21,7 +21,7 @@ describe('kraepelin item bank & timing constants', () => {
 			expect(col).toHaveLength(28);
 			for (const digit of col) {
 				expect(Number.isInteger(digit)).toBe(true);
-				expect(digit).toBeGreaterThanOrEqual(0);
+				expect(digit).toBeGreaterThanOrEqual(1);
 				expect(digit).toBeLessThanOrEqual(9);
 			}
 		}

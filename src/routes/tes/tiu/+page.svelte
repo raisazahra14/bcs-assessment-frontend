@@ -2,13 +2,16 @@
 	import { onMount } from 'svelte';
 	import TestHeader from '$lib/components/TestHeader.svelte';
 	import TestCompletionCard from '$lib/components/TestCompletionCard.svelte';
-	import SafeSvg from '$lib/components/SafeSvg.svelte';
-	import { TIU_DURATION_SECONDS, TIU_QUESTIONS, TIU_TOTAL_QUESTIONS } from '$lib/data/tiu';
+	import VisualStimulus from '$lib/components/VisualStimulus.svelte';
+	import { TIU_DURATION_SECONDS, TIU_TOTAL_QUESTIONS } from '$lib/data/tiu';
+	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { assessment } from '$lib/stores/assessment.svelte';
+	import type { TiuPackageDto } from '$lib/types/assessment';
 	import {
 		attachBeforeUnloadGuard,
 		computeRemainingSeconds,
 		createDeadlineTimestamp,
+		hasOpenDialog,
 		readExamAutosave,
 		startWallClockTicker,
 		writeExamAutosave
@@ -16,62 +19,84 @@
 
 	type Stage = 'intro' | 'running' | 'completed';
 
+	let pkg = $state<TiuPackageDto | null>(null);
+	let loading = $state(true);
+	let loadError = $state<string | null>(null);
+
 	let stage = $state<Stage>('intro');
 	let activeIndex = $state(0);
 	let answers = $state<Record<number, 'A' | 'B' | 'C' | 'D' | 'E'>>({});
-	let secondsLeft = $state(TIU_DURATION_SECONDS);
+	let confirmFinishOpen = $state(false);
 	let endsAt: number | null = null;
 
-	const currentQ = $derived(TIU_QUESTIONS[activeIndex]);
+	const durationSeconds = $derived(pkg?.durationSeconds ?? TIU_DURATION_SECONDS);
+	const items = $derived(pkg?.items ?? []);
+	const totalQuestions = $derived(items.length || pkg?.totalQuestions || TIU_TOTAL_QUESTIONS);
+	const currentQ = $derived(items[activeIndex]);
 	const answeredCount = $derived(Object.keys(answers).length);
 
-	onMount(() => {
-		const parsed = readExamAutosave<{
-			stage: Stage;
-			endsAt: number | null;
-			activeIndex: number;
-			answers: Record<number, 'A' | 'B' | 'C' | 'D' | 'E'>;
-		}>('bcs_tiu_autosave');
-		if (parsed) {
-			if (parsed.answers && typeof parsed.answers === 'object') {
-				answers = parsed.answers;
+	async function loadTiu() {
+		loading = true;
+		loadError = null;
+		try {
+			const loaded = await assessmentApi.getTiuPackage();
+			pkg = loaded;
+
+			const parsed = readExamAutosave<{
+				stage: Stage;
+				endsAt: number | null;
+				activeIndex: number;
+				answers: Record<number, 'A' | 'B' | 'C' | 'D' | 'E'>;
+			}>(assessment.getAutosaveKey('tiu'));
+
+			if (parsed) {
+				if (parsed.answers && typeof parsed.answers === 'object') {
+					answers = parsed.answers;
+				}
+				if (typeof parsed.activeIndex === 'number') {
+					activeIndex = Math.min(loaded.items.length - 1, Math.max(0, parsed.activeIndex));
+				}
+				if (typeof parsed.endsAt === 'number' && Number.isFinite(parsed.endsAt)) {
+					endsAt = parsed.endsAt;
+				}
+				if (parsed.stage === 'completed' || assessment.isTestCompleted('tiu')) {
+					stage = 'completed';
+					return;
+				}
+				if (parsed.stage === 'running') {
+					if (endsAt === null) {
+						endsAt = createDeadlineTimestamp(loaded.durationSeconds);
+					}
+					if (computeRemainingSeconds(endsAt) <= 0) {
+						finishTest();
+					} else {
+						stage = 'running';
+						persistAutosave();
+					}
+					return;
+				}
 			}
-			if (typeof parsed.activeIndex === 'number') {
-				activeIndex = Math.min(TIU_TOTAL_QUESTIONS - 1, Math.max(0, parsed.activeIndex));
-			}
-			if (typeof parsed.endsAt === 'number' && Number.isFinite(parsed.endsAt)) {
-				const savedEndsAt: number = parsed.endsAt;
-				endsAt = savedEndsAt;
-				secondsLeft = computeRemainingSeconds(savedEndsAt);
-			}
-			if (parsed.stage === 'completed') {
+			if (assessment.isTestCompleted('tiu')) {
 				stage = 'completed';
-			} else if (parsed.stage === 'running') {
-				if (endsAt === null) {
-					endsAt = createDeadlineTimestamp(TIU_DURATION_SECONDS);
-					secondsLeft = TIU_DURATION_SECONDS;
-				}
-				if (secondsLeft <= 0) {
-					finishTest();
-				} else {
-					stage = 'running';
-					persistAutosave();
-				}
 			}
+		} catch (err) {
+			loadError = err instanceof Error ? err.message : 'Gagal memuat paket soal Cognitive.';
+		} finally {
+			loading = false;
 		}
-		if (assessment.isTestCompleted('tiu')) {
-			stage = 'completed';
-		}
+	}
+
+	onMount(() => {
+		void loadTiu();
 	});
 
 	$effect(() => {
 		if (stage !== 'running') return;
 		return startWallClockTicker(
 			() => endsAt,
-			(rem) => {
-				secondsLeft = rem;
-			},
-			finishTest
+			() => {},
+			finishTest,
+			500
 		);
 	});
 
@@ -80,8 +105,28 @@
 		return attachBeforeUnloadGuard(() => stage === 'running');
 	});
 
+	$effect(() => {
+		if (stage !== 'running') return;
+		function onKeyDown(e: KeyboardEvent) {
+			if (hasOpenDialog()) return;
+			const upper = e.key.toUpperCase();
+			if (upper === 'A' || upper === 'B' || upper === 'C' || upper === 'D' || upper === 'E') {
+				e.preventDefault();
+				selectOption(upper);
+			} else if (e.key === 'ArrowLeft' && activeIndex > 0) {
+				e.preventDefault();
+				goToQuestion(activeIndex - 1);
+			} else if (e.key === 'ArrowRight' && activeIndex < totalQuestions - 1) {
+				e.preventDefault();
+				goToQuestion(activeIndex + 1);
+			}
+		}
+		window.addEventListener('keydown', onKeyDown);
+		return () => window.removeEventListener('keydown', onKeyDown);
+	});
+
 	function persistAutosave() {
-		writeExamAutosave('bcs_tiu_autosave', {
+		writeExamAutosave(assessment.getAutosaveKey('tiu'), {
 			stage,
 			endsAt,
 			activeIndex,
@@ -90,16 +135,20 @@
 		});
 	}
 
+	function goToQuestion(idx: number) {
+		activeIndex = Math.min(totalQuestions - 1, Math.max(0, idx));
+		persistAutosave();
+	}
+
 	function startTest() {
 		if (assessment.isTestCompleted('tiu')) {
 			stage = 'completed';
 			return;
 		}
 		if (endsAt === null) {
-			endsAt = createDeadlineTimestamp(TIU_DURATION_SECONDS);
+			endsAt = createDeadlineTimestamp(durationSeconds);
 		}
-		secondsLeft = computeRemainingSeconds(endsAt);
-		if (secondsLeft <= 0) {
+		if (computeRemainingSeconds(endsAt) <= 0) {
 			finishTest();
 			return;
 		}
@@ -107,7 +156,7 @@
 		assessment.setTestProgress('tiu', {
 			status: 'in_progress',
 			answeredCount,
-			totalCount: TIU_TOTAL_QUESTIONS
+			totalCount: totalQuestions
 		});
 		persistAutosave();
 	}
@@ -118,7 +167,7 @@
 		assessment.setTestProgress('tiu', {
 			status: 'in_progress',
 			answeredCount: Object.keys(answers).length,
-			totalCount: TIU_TOTAL_QUESTIONS
+			totalCount: totalQuestions
 		});
 	}
 
@@ -126,12 +175,27 @@
 		if (stage === 'completed') return;
 		stage = 'completed';
 		persistAutosave();
+		const count = Object.keys(answers).length;
+		const summary = `${count}/${totalQuestions} soal terjawab`;
+		const completedAt = new Date().toISOString();
 		assessment.completeTest(
 			'tiu',
-			Object.keys(answers).length,
-			TIU_TOTAL_QUESTIONS,
-			`${Object.keys(answers).length}/${TIU_TOTAL_QUESTIONS} soal terjawab`
+			count,
+			totalQuestions,
+			summary,
+			assessment.participantType,
+			answers
 		);
+		void assessmentApi.submitTestResult({
+			testId: 'tiu',
+			participantType: assessment.participantType,
+			username: assessment.username,
+			answeredCount: count,
+			totalCount: totalQuestions,
+			answers,
+			completedAt,
+			summary
+		});
 	}
 </script>
 
@@ -140,10 +204,33 @@
 </svelte:head>
 
 <div class="min-h-screen flex flex-col">
-	{#if stage === 'intro'}
+	{#if loading}
+		<TestHeader title="Cognitive" subtitle="Memuat Paket Soal..." exitHref="/" />
+		<main class="flex-1 flex items-center justify-center p-6">
+			<div class="flex flex-col items-center gap-3 text-slate-500 dark:text-slate-400">
+				<span class="material-symbols-outlined text-3xl animate-spin text-indigo-600 dark:text-indigo-400">progress_activity</span>
+				<p class="text-xs font-bold">Menyiapkan modul Cognitive...</p>
+			</div>
+		</main>
+	{:else if loadError}
+		<TestHeader title="Cognitive" exitHref="/" />
+		<main class="flex-1 flex items-center justify-center p-6">
+			<div class="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-center space-y-4 shadow-lg">
+				<span class="material-symbols-outlined text-3xl text-rose-500">error</span>
+				<p class="text-sm font-bold text-slate-900 dark:text-white">{loadError}</p>
+				<button
+					type="button"
+					onclick={() => void loadTiu()}
+					class="px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+				>
+					Coba Lagi
+				</button>
+			</div>
+		</main>
+	{:else if stage === 'intro'}
 		<TestHeader title="Cognitive" subtitle="Petunjuk & Contoh Soal" exitHref="/" />
 
-		<main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 md:px-8 py-6 md:py-12 flex items-center">
+		<main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 md:px-8 py-6 md:py-10 space-y-8">
 			<div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
 				<!-- Left: TIU Analogy Board Illustration -->
 				<div class="lg:col-span-6 flex items-center justify-center">
@@ -213,9 +300,9 @@
 
 					<ul class="space-y-3 text-xs md:text-sm text-slate-700 dark:text-slate-300">
 						{#each [
-							'Sebelum mulai, silakan perhatikan contoh soal yang ditampilkan pada layar pertama.',
+							'Sebelum mulai, perhatikan contoh soal latihan yang tersedia di bawah ini.',
 							'Amati perubahan pada gambar pertama ke kedua, lalu gunakan aturan yang sama untuk menentukan gambar berikutnya.',
-							'Jika sudah paham, Anda dapat melanjutkan ke soal-soal utama (nomor 2 hingga 25).',
+							'Seluruh 25 soal utama (nomor 1 hingga 25) dihitung dalam penilaian.',
 							'Pilih jawaban yang paling tepat (A–E) untuk setiap soal dan kerjakan secara mandiri.',
 							'Kerjakan dengan teliti dan perhatikan waktu yang tersedia (7 menit otomatis tersubmit saat habis).'
 						] as rule}
@@ -238,16 +325,47 @@
 					</div>
 				</div>
 			</div>
+
+			{#if pkg?.example}
+				<section class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<div>
+							<h2 class="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+								Contoh Soal Pemanasan (Tidak Dihitung)
+							</h2>
+							<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{pkg.example.prompt}</p>
+						</div>
+						<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
+							<span class="material-symbols-outlined text-sm">lightbulb</span>
+							<span>{pkg.example.answerHint}</span>
+						</span>
+					</div>
+
+					<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 items-center">
+						{#each pkg.example.stimuli as stim, sIdx}
+							{@const isTarget = sIdx === pkg.example.questionIndex}
+							<div class="flex flex-col items-center gap-1">
+								<div class="w-full rounded-xl border-2 p-2 flex items-center justify-center [&_svg]:h-16 sm:[&_svg]:h-20 {isTarget ? 'border-dashed border-amber-500 bg-amber-50/70 dark:bg-amber-950/30' : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60'}">
+									<VisualStimulus media={stim} />
+								</div>
+								<span class="font-mono text-[11px] font-bold text-slate-500 dark:text-slate-400">({sIdx + 1})</span>
+							</div>
+						{/each}
+					</div>
+				</section>
+			{/if}
 		</main>
-	{:else if stage === 'running'}
+	{:else if stage === 'running' && currentQ}
 		<TestHeader
 			title="Cognitive"
 			subtitle="Analogi & Penalaran Pola Gambar"
-			progressBadge="{answeredCount} / {TIU_TOTAL_QUESTIONS} Terjawab"
+			progressBadge="{answeredCount} / {totalQuestions} Terjawab"
 			showFinish={true}
+			bind:confirmFinishOpen
+			blockNavigation={true}
 			onFinish={finishTest}
 			{answeredCount}
-			totalCount={TIU_TOTAL_QUESTIONS}
+			totalCount={totalQuestions}
 			itemUnit="soal"
 			exitHref="/"
 		/>
@@ -260,7 +378,7 @@
 					<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 pb-3.5 sm:pb-4 border-b border-slate-100 dark:border-slate-800">
 						<div>
 							<h1 class="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-tight">
-								{currentQ.isExample ? 'Soal Nomor 1 (Contoh)' : `Soal Nomor ${activeIndex + 1} (PG)`}
+								Soal Nomor {activeIndex + 1} dari {totalQuestions}
 							</h1>
 							<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
 								{currentQ.prompt}
@@ -273,12 +391,12 @@
 
 					<!-- Stimulus Row (1) -> (2) = (3) -> (4) -->
 					<div class="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2.5 sm:p-4">
-						<div class="grid grid-cols-4 gap-1.5 sm:gap-3 items-center">
-							{#each currentQ.stimuli as figSvg, sIdx}
+						<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 items-center">
+							{#each currentQ.stimuli as stim, sIdx}
 								{@const isTarget = sIdx === currentQ.questionIndex}
 								<div class="flex flex-col items-center gap-1 sm:gap-1.5">
-									<div class="w-full rounded-xl sm:rounded-2xl border-2 p-1.5 sm:p-2.5 flex items-center justify-center [&_svg]:h-14 sm:[&_svg]:h-24 {isTarget ? 'border-dashed border-amber-500 bg-amber-50/70 dark:bg-amber-950/30' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'}">
-										<SafeSvg svg={figSvg} />
+									<div class="w-full rounded-xl sm:rounded-2xl border-2 p-2 sm:p-2.5 flex items-center justify-center [&_svg]:h-20 sm:[&_svg]:h-24 {isTarget ? 'border-dashed border-amber-500 bg-amber-50/70 dark:bg-amber-950/30' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'}">
+										<VisualStimulus media={stim} />
 									</div>
 									<span class="font-mono text-[11px] sm:text-xs font-black text-slate-600 dark:text-slate-300">
 										({sIdx + 1})
@@ -295,7 +413,7 @@
 							<span class="text-slate-500 dark:text-slate-400">Pilih salah satu gambar (A–E)</span>
 						</div>
 
-						<div class="grid grid-cols-5 gap-1.5 sm:gap-3" role="radiogroup" aria-label="Pilihan gambar Cognitive">
+						<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 sm:gap-3" role="radiogroup" aria-label="Pilihan gambar Cognitive">
 							{#each currentQ.options as opt}
 								{@const isSelected = answers[activeIndex] === opt.key}
 								<button
@@ -303,11 +421,11 @@
 									role="radio"
 									aria-checked={isSelected}
 									onclick={() => selectOption(opt.key)}
-									class="flex flex-col items-center gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl border p-1.5 sm:p-3 [&_svg]:h-12 sm:[&_svg]:h-24 transition-all cursor-pointer {isSelected ? 'border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/50 ring-2 ring-indigo-500/30 shadow-md' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'}"
+									class="flex flex-col items-center gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl border p-2 sm:p-3 [&_svg]:h-20 sm:[&_svg]:h-24 transition-all cursor-pointer {isSelected ? 'border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/50 ring-2 ring-indigo-500/30 shadow-md' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'}"
 								>
-									<SafeSvg svg={opt.svg} />
-									<span class="px-1.5 sm:px-3 py-0.5 sm:py-1 rounded-full text-[10px] sm:text-[11px] font-black {isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'}">
-										<span class="hidden sm:inline">Pilihan </span>{opt.key}
+									<VisualStimulus media={opt.media} />
+									<span class="px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full text-[11px] font-black {isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'}">
+										Pilihan {opt.key}
 									</span>
 								</button>
 							{/each}
@@ -319,17 +437,17 @@
 						<button
 							type="button"
 							disabled={activeIndex === 0}
-							onclick={() => (activeIndex = Math.max(0, activeIndex - 1))}
+							onclick={() => goToQuestion(activeIndex - 1)}
 							class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold transition-all cursor-pointer"
 						>
 							<span class="material-symbols-outlined text-base">arrow_back</span>
 							<span>Sebelumnya</span>
 						</button>
 
-						{#if activeIndex < TIU_TOTAL_QUESTIONS - 1}
+						{#if activeIndex < totalQuestions - 1}
 							<button
 								type="button"
-								onclick={() => (activeIndex += 1)}
+								onclick={() => goToQuestion(activeIndex + 1)}
 								class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] sm:text-xs font-bold shadow-md transition-all cursor-pointer"
 							>
 								<span>Berikutnya</span>
@@ -338,7 +456,7 @@
 						{:else}
 							<button
 								type="button"
-								onclick={finishTest}
+								onclick={() => (confirmFinishOpen = true)}
 								class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-[11px] sm:text-xs font-black shadow-md transition-all cursor-pointer"
 							>
 								<span class="material-symbols-outlined text-base">check_circle</span>
@@ -371,12 +489,12 @@
 						</div>
 
 						<div class="grid grid-cols-5 sm:grid-cols-7 lg:grid-cols-5 gap-1.5 sm:gap-2">
-							{#each TIU_QUESTIONS as _, idx}
+							{#each items as _, idx}
 								{@const ans = answers[idx]}
 								{@const isActive = idx === activeIndex}
 								<button
 									type="button"
-									onclick={() => (activeIndex = idx)}
+									onclick={() => goToQuestion(idx)}
 									class="h-10 rounded-xl border font-mono text-xs font-bold tabular-nums flex items-center justify-center transition-all cursor-pointer {isActive ? 'bg-amber-500 text-white border-amber-500 ring-2 ring-amber-500/30 shadow-sm' : ans ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'}"
 								>
 									{idx + 1}{#if ans}<sup class="ml-0.5 text-[10px] font-black">{ans}</sup>{/if}
@@ -393,7 +511,7 @@
 			testTitle="Tes Cognitive"
 			message="Seluruh jawaban Anda telah berhasil dikirim dan tersimpan dengan aman di sistem BCS Assessment PT Buana Centra Swakarsa untuk proses scoring berikutnya."
 			summaryLabel="Total Soal Terjawab"
-			summaryValue="{Math.max(answeredCount, assessment.getTestProgress('tiu').answeredCount)} / {TIU_TOTAL_QUESTIONS} Soal"
+			summaryValue="{Math.max(answeredCount, assessment.getTestProgress('tiu').answeredCount)} / {totalQuestions} Soal"
 		/>
 	{/if}
 </div>

@@ -3,11 +3,14 @@
 	import TestHeader from '$lib/components/TestHeader.svelte';
 	import TestCompletionCard from '$lib/components/TestCompletionCard.svelte';
 	import { TBC_DURATION_SECONDS, TBC_QUESTIONS } from '$lib/data/tbc';
+	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { assessment } from '$lib/stores/assessment.svelte';
+	import type { TbcPackageDto } from '$lib/types/assessment';
 	import {
 		attachBeforeUnloadGuard,
 		computeRemainingSeconds,
 		createDeadlineTimestamp,
+		hasOpenDialog,
 		readExamAutosave,
 		startWallClockTicker,
 		writeExamAutosave
@@ -15,62 +18,83 @@
 
 	type Stage = 'intro' | 'running' | 'completed';
 
+	let pkg = $state<TbcPackageDto | null>(null);
+	let loading = $state(true);
+	let loadError = $state<string | null>(null);
+
 	let stage = $state<Stage>('intro');
 	let activeIndex = $state(0);
 	let answers = $state<Record<number, 'A' | 'B' | 'C' | 'D'>>({});
-	let secondsLeft = $state(TBC_DURATION_SECONDS);
+	let confirmFinishOpen = $state(false);
 	let endsAt: number | null = null;
 
-	const currentQ = $derived(TBC_QUESTIONS[activeIndex]);
+	const durationSeconds = $derived(pkg?.durationSeconds ?? TBC_DURATION_SECONDS);
+	const questions = $derived(pkg?.items ?? TBC_QUESTIONS);
+	const currentQ = $derived(questions[activeIndex]);
 	const answeredCount = $derived(Object.keys(answers).length);
 
-	onMount(() => {
-		const parsed = readExamAutosave<{
-			stage: Stage;
-			endsAt: number | null;
-			activeIndex: number;
-			answers: Record<number, 'A' | 'B' | 'C' | 'D'>;
-		}>('bcs_tbc_autosave');
-		if (parsed) {
-			if (parsed.answers && typeof parsed.answers === 'object') {
-				answers = parsed.answers;
+	async function loadTbc() {
+		loading = true;
+		loadError = null;
+		try {
+			const loaded = await assessmentApi.getTbcPackage();
+			pkg = loaded;
+
+			const parsed = readExamAutosave<{
+				stage: Stage;
+				endsAt: number | null;
+				activeIndex: number;
+				answers: Record<number, 'A' | 'B' | 'C' | 'D'>;
+			}>(assessment.getAutosaveKey('tbc'));
+
+			if (parsed) {
+				if (parsed.answers && typeof parsed.answers === 'object') {
+					answers = parsed.answers;
+				}
+				if (typeof parsed.activeIndex === 'number') {
+					activeIndex = Math.min(loaded.items.length - 1, Math.max(0, parsed.activeIndex));
+				}
+				if (typeof parsed.endsAt === 'number' && Number.isFinite(parsed.endsAt)) {
+					endsAt = parsed.endsAt;
+				}
+				if (parsed.stage === 'completed' || assessment.isTestCompleted('tbc')) {
+					stage = 'completed';
+					return;
+				}
+				if (parsed.stage === 'running') {
+					if (endsAt === null) {
+						endsAt = createDeadlineTimestamp(loaded.durationSeconds);
+					}
+					if (computeRemainingSeconds(endsAt) <= 0) {
+						finishTest();
+					} else {
+						stage = 'running';
+						persistAutosave();
+					}
+					return;
+				}
 			}
-			if (typeof parsed.activeIndex === 'number') {
-				activeIndex = Math.min(TBC_QUESTIONS.length - 1, Math.max(0, parsed.activeIndex));
-			}
-			if (typeof parsed.endsAt === 'number' && Number.isFinite(parsed.endsAt)) {
-				const savedEndsAt: number = parsed.endsAt;
-				endsAt = savedEndsAt;
-				secondsLeft = computeRemainingSeconds(savedEndsAt);
-			}
-			if (parsed.stage === 'completed') {
+			if (assessment.isTestCompleted('tbc')) {
 				stage = 'completed';
-			} else if (parsed.stage === 'running') {
-				if (endsAt === null) {
-					endsAt = createDeadlineTimestamp(TBC_DURATION_SECONDS);
-					secondsLeft = TBC_DURATION_SECONDS;
-				}
-				if (secondsLeft <= 0) {
-					finishTest();
-				} else {
-					stage = 'running';
-					persistAutosave();
-				}
 			}
+		} catch (err) {
+			loadError = err instanceof Error ? err.message : 'Gagal memuat paket soal Kompetensi.';
+		} finally {
+			loading = false;
 		}
-		if (assessment.isTestCompleted('tbc')) {
-			stage = 'completed';
-		}
+	}
+
+	onMount(() => {
+		void loadTbc();
 	});
 
 	$effect(() => {
 		if (stage !== 'running') return;
 		return startWallClockTicker(
 			() => endsAt,
-			(rem) => {
-				secondsLeft = rem;
-			},
-			finishTest
+			() => {},
+			finishTest,
+			500
 		);
 	});
 
@@ -79,8 +103,28 @@
 		return attachBeforeUnloadGuard(() => stage === 'running');
 	});
 
+	$effect(() => {
+		if (stage !== 'running') return;
+		function onKeyDown(e: KeyboardEvent) {
+			if (hasOpenDialog()) return;
+			const upper = e.key.toUpperCase();
+			if (upper === 'A' || upper === 'B' || upper === 'C' || upper === 'D') {
+				e.preventDefault();
+				selectOption(upper);
+			} else if (e.key === 'ArrowLeft' && activeIndex > 0) {
+				e.preventDefault();
+				goToQuestion(activeIndex - 1);
+			} else if (e.key === 'ArrowRight' && activeIndex < questions.length - 1) {
+				e.preventDefault();
+				goToQuestion(activeIndex + 1);
+			}
+		}
+		window.addEventListener('keydown', onKeyDown);
+		return () => window.removeEventListener('keydown', onKeyDown);
+	});
+
 	function persistAutosave() {
-		writeExamAutosave('bcs_tbc_autosave', {
+		writeExamAutosave(assessment.getAutosaveKey('tbc'), {
 			stage,
 			endsAt,
 			activeIndex,
@@ -89,16 +133,20 @@
 		});
 	}
 
+	function goToQuestion(idx: number) {
+		activeIndex = Math.min(questions.length - 1, Math.max(0, idx));
+		persistAutosave();
+	}
+
 	function startTest() {
 		if (assessment.isTestCompleted('tbc')) {
 			stage = 'completed';
 			return;
 		}
 		if (endsAt === null) {
-			endsAt = createDeadlineTimestamp(TBC_DURATION_SECONDS);
+			endsAt = createDeadlineTimestamp(durationSeconds);
 		}
-		secondsLeft = computeRemainingSeconds(endsAt);
-		if (secondsLeft <= 0) {
+		if (computeRemainingSeconds(endsAt) <= 0) {
 			finishTest();
 			return;
 		}
@@ -106,7 +154,7 @@
 		assessment.setTestProgress('tbc', {
 			status: 'in_progress',
 			answeredCount,
-			totalCount: TBC_QUESTIONS.length
+			totalCount: questions.length
 		});
 		persistAutosave();
 	}
@@ -117,7 +165,7 @@
 		assessment.setTestProgress('tbc', {
 			status: 'in_progress',
 			answeredCount: Object.keys(answers).length,
-			totalCount: TBC_QUESTIONS.length
+			totalCount: questions.length
 		});
 	}
 
@@ -126,12 +174,26 @@
 		stage = 'completed';
 		persistAutosave();
 		const count = Object.keys(answers).length;
+		const summary = `${count}/${questions.length} soal kompetensi terjawab`;
+		const completedAt = new Date().toISOString();
 		assessment.completeTest(
 			'tbc',
 			count,
-			TBC_QUESTIONS.length,
-			`${count}/${TBC_QUESTIONS.length} soal kompetensi terjawab`
+			questions.length,
+			summary,
+			assessment.participantType,
+			answers
 		);
+		void assessmentApi.submitTestResult({
+			testId: 'tbc',
+			participantType: assessment.participantType,
+			username: assessment.username,
+			answeredCount: count,
+			totalCount: questions.length,
+			answers,
+			completedAt,
+			summary
+		});
 	}
 </script>
 
@@ -140,7 +202,30 @@
 </svelte:head>
 
 <div class="min-h-screen flex flex-col">
-	{#if stage === 'intro'}
+	{#if loading}
+		<TestHeader title="Tes Bidang & Kompetensi (TBC*)" subtitle="Memuat Soal..." exitHref="/" />
+		<main class="flex-1 flex items-center justify-center p-6">
+			<div class="flex flex-col items-center gap-3 text-slate-500 dark:text-slate-400">
+				<span class="material-symbols-outlined text-3xl animate-spin text-indigo-600 dark:text-indigo-400">progress_activity</span>
+				<p class="text-xs font-bold">Menyiapkan modul Kompetensi...</p>
+			</div>
+		</main>
+	{:else if loadError}
+		<TestHeader title="Tes Bidang & Kompetensi (TBC*)" exitHref="/" />
+		<main class="flex-1 flex items-center justify-center p-6">
+			<div class="max-w-md w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 text-center space-y-4 shadow-lg">
+				<span class="material-symbols-outlined text-3xl text-rose-500">error</span>
+				<p class="text-sm font-bold text-slate-900 dark:text-white">{loadError}</p>
+				<button
+					type="button"
+					onclick={() => void loadTbc()}
+					class="px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold cursor-pointer"
+				>
+					Coba Lagi
+				</button>
+			</div>
+		</main>
+	{:else if stage === 'intro'}
 		<TestHeader title="Tes Bidang & Kompetensi (TBC*)" subtitle="Kompetensi Operasional Logistik, WMS & HSE" exitHref="/" />
 
 		<main class="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-4 md:px-8 py-6 sm:py-10 flex items-center">
@@ -186,15 +271,17 @@
 				</button>
 			</section>
 		</main>
-	{:else if stage === 'running'}
+	{:else if stage === 'running' && currentQ}
 		<TestHeader
 			title="Tes Bidang & Kompetensi (TBC*)"
 			subtitle="Operasional Logistik & HSE"
-			progressBadge="{answeredCount} / {TBC_QUESTIONS.length} Terjawab"
+			progressBadge="{answeredCount} / {questions.length} Terjawab"
 			showFinish={true}
+			bind:confirmFinishOpen
+			blockNavigation={true}
 			onFinish={finishTest}
 			{answeredCount}
-			totalCount={TBC_QUESTIONS.length}
+			totalCount={questions.length}
 			itemUnit="soal"
 			exitHref="/"
 		/>
@@ -204,7 +291,7 @@
 				<section class="lg:col-span-8 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4 sm:space-y-6">
 					<div class="flex flex-wrap items-center justify-between gap-2 sm:gap-3 pb-3.5 sm:pb-4 border-b border-slate-100 dark:border-slate-800">
 						<h1 class="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-							Soal Nomor {activeIndex + 1} dari {TBC_QUESTIONS.length}
+							Soal Nomor {activeIndex + 1} dari {questions.length}
 						</h1>
 						<span class="px-3 py-1 rounded-xl text-[11px] font-black bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 shrink-0">
 							{currentQ.category}
@@ -239,17 +326,17 @@
 						<button
 							type="button"
 							disabled={activeIndex === 0}
-							onclick={() => (activeIndex = Math.max(0, activeIndex - 1))}
+							onclick={() => goToQuestion(activeIndex - 1)}
 							class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 disabled:opacity-40 disabled:cursor-not-allowed text-[11px] sm:text-xs font-bold cursor-pointer"
 						>
 							<span class="material-symbols-outlined text-base">arrow_back</span>
 							<span>Sebelumnya</span>
 						</button>
 
-						{#if activeIndex < TBC_QUESTIONS.length - 1}
+						{#if activeIndex < questions.length - 1}
 							<button
 								type="button"
-								onclick={() => (activeIndex += 1)}
+								onclick={() => goToQuestion(activeIndex + 1)}
 								class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] sm:text-xs font-bold shadow-md cursor-pointer"
 							>
 								<span>Berikutnya</span>
@@ -258,7 +345,7 @@
 						{:else}
 							<button
 								type="button"
-								onclick={finishTest}
+								onclick={() => (confirmFinishOpen = true)}
 								class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-[11px] sm:text-xs font-black shadow-md cursor-pointer"
 							>
 								<span class="material-symbols-outlined text-base">check_circle</span>
@@ -269,15 +356,25 @@
 				</section>
 
 				<aside class="lg:col-span-4 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-sm space-y-4">
-					<h2 class="text-sm font-black text-slate-900 dark:text-white">Daftar Soal Kompetensi</h2>
+					<div class="flex flex-wrap items-center justify-between gap-2">
+						<h2 class="text-sm font-black text-slate-900 dark:text-white">Daftar Soal Kompetensi</h2>
+						<div class="flex items-center gap-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+							<span class="inline-flex items-center gap-1">
+								<span class="w-2.5 h-2.5 rounded-sm bg-indigo-600"></span>Terjawab
+							</span>
+							<span class="inline-flex items-center gap-1">
+								<span class="w-2.5 h-2.5 rounded-sm bg-amber-500"></span>Aktif
+							</span>
+						</div>
+					</div>
 					<div class="grid grid-cols-5 gap-1.5 sm:gap-2">
-						{#each TBC_QUESTIONS as q, idx}
+						{#each questions as q, idx}
 							{@const ans = answers[q.id]}
 							{@const isAct = idx === activeIndex}
 							<button
 								type="button"
-								onclick={() => (activeIndex = idx)}
-								class="h-10 rounded-xl border font-mono text-xs font-bold tabular-nums flex items-center justify-center cursor-pointer {isAct ? 'bg-amber-500 text-white border-amber-500' : ans ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'}"
+								onclick={() => goToQuestion(idx)}
+								class="h-10 rounded-xl border font-mono text-xs font-bold tabular-nums flex items-center justify-center cursor-pointer transition-all {isAct ? 'bg-amber-500 text-white border-amber-500 ring-2 ring-amber-500/30 shadow-sm' : ans ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'}"
 							>
 								{idx + 1}{#if ans}<sup class="ml-0.5 text-[10px] font-black">{ans}</sup>{/if}
 							</button>
@@ -292,7 +389,7 @@
 			testTitle="Tes Bidang & Kompetensi (TBC*)"
 			message="Seluruh jawaban Anda telah tercatat dengan aman di sistem BCS Assessment PT Buana Centra Swakarsa untuk proses scoring kompetensi berikutnya."
 			summaryLabel="Total Soal Terjawab"
-			summaryValue="{Math.max(answeredCount, assessment.getTestProgress('tbc').answeredCount)} / {TBC_QUESTIONS.length} Soal"
+			summaryValue="{Math.max(answeredCount, assessment.getTestProgress('tbc').answeredCount)} / {questions.length} Soal"
 		/>
 	{/if}
 </div>

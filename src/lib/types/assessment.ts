@@ -42,6 +42,7 @@ export interface TestProgressRecord {
 	updatedAt?: string;
 	completedAt?: string;
 	summary?: string;
+	answers?: Record<string, unknown>;
 }
 
 export interface SubmissionRecord {
@@ -90,4 +91,109 @@ export interface TbcQuestion {
 	question: string;
 	options: { key: 'A' | 'B' | 'C' | 'D'; text: string }[];
 	correctKey: 'A' | 'B' | 'C' | 'D';
+}
+
+export interface VisualMedia {
+	svg?: string;
+	imageUrl?: string;
+	alt?: string;
+}
+
+export interface CfitItemDto {
+	subtestId: number;
+	questionIndex: number;
+	stimulus: VisualMedia;
+}
+
+export interface CfitExampleDto {
+	subtestId: number;
+	stimulus: VisualMedia;
+	answerHint: string;
+}
+
+export interface CfitPackageDto {
+	subtests: CfitSubtestConfig[];
+	examples: Record<number, CfitExampleDto>;
+	items: Record<string, CfitItemDto>;
+}
+
+export interface TiuItemDto {
+	index: number;
+	isExample?: boolean;
+	category: string;
+	prompt: string;
+	stimuli: VisualMedia[];
+	questionIndex: number;
+	options: { key: 'A' | 'B' | 'C' | 'D' | 'E'; media: VisualMedia }[];
+}
+
+export interface TiuExampleDto extends TiuItemDto {
+	answerHint: string;
+}
+
+export interface TiuPackageDto {
+	durationSeconds: number;
+	totalQuestions: number;
+	example: TiuExampleDto;
+	items: TiuItemDto[];
+}
+
+export interface TbcItemDto {
+	id: number;
+	category: string;
+	question: string;
+	options: { key: 'A' | 'B' | 'C' | 'D'; text: string }[];
+}
+
+export interface TbcPackageDto {
+	durationSeconds: number;
+	items: TbcItemDto[];
+}
+
+export interface KraepelinBankDto {
+	columns: number[][];
+	rowsPerCol: number;
+	pairsPerCol: number;
+	secondsPerCol: number;
+	colsPerSession: number;
+	totalCols: number;
+	totalTestSeconds: number;
+}
+
+export interface PapiPackageDto {
+	items: PapiQuestion[];
+}
+
+export interface LoginRequest {
+	username: string;
+	password: string;
+	participantTypeHint?: ParticipantType;
+}
+
+export interface LoginResponse {
+	username: string;
+	participantType: ParticipantType;
+	token?: string;
+}
+
+export interface TestSubmissionPayload {
+	testId: TestId;
+	participantType: ParticipantType;
+	username: string;
+	answeredCount: number;
+	totalCount: number;
+	answers: Record<string, unknown>;
+	startedAt?: string;
+	completedAt: string;
+	summary?: string;
+}
+
+export interface FinalizeAssessmentPayload {
+	participantType: ParticipantType;
+	username: string;
+	candidateName: string;
+	candidateCode: string;
+	profile: Record<string, string>;
+	completedTests: TestId[];
+	testAnswers: Partial<Record<TestId, Record<string, unknown>>>;
 }

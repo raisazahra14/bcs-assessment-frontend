@@ -3,13 +3,9 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-:root {
+@theme {
 	--font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
 	--font-mono: 'Source Code Pro', ui-monospace, SFMono-Regular, monospace;
-}
-
-.font-mono {
-	font-family: var(--font-mono);
 }
 
 /* Material Symbols icon styling */
@@ -59,4 +55,21 @@
 
 ::-webkit-scrollbar-thumb:hover {
 	background: rgba(148, 163, 184, 0.4);
+}
+
+@media print {
+	header,
+	footer {
+		display: none !important;
+	}
+
+	body {
+		background: #ffffff !important;
+		color: #0f172a !important;
+	}
+
+	.print-receipt {
+		box-shadow: none !important;
+		border: 1px solid #cbd5e1 !important;
+	}
 }

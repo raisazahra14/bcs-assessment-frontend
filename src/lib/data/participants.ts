@@ -57,6 +57,7 @@ export const ALL_TEST_CATALOG: Record<TestId, TestModuleMeta> = {
 	},
 	tbc: {
 		id: 'tbc',
+		code: 'T005',
 		name: 'TBC*',
 		shortName: 'Tes Bidang Kompetensi',
 		duration: '20 Menit',
@@ -100,11 +101,11 @@ export const PARTICIPANT_CONFIGS: Record<ParticipantType, ParticipantConfig> = {
 		code: 'BCS-KND-2026-084',
 		roleDescription: 'Seleksi Kandidat Rekrutmen Karyawan PT Buana Centra Swakarsa',
 		fields: [
-			{ label: 'Nama Lengkap', value: 'Raka Pratama', type: 'text' },
+			{ label: 'Nama Lengkap', value: 'Dimas Wijaya', type: 'text' },
 			{ label: 'Tempat, Tanggal Lahir', value: 'Serang, 14/05/1998', type: 'text' },
 			{ label: 'Jenis Kelamin', value: 'Laki-laki', type: 'text' },
-			{ label: 'Email Aktif', value: 'raka.pratama@email.com', type: 'email' },
-			{ label: 'No. WhatsApp', value: '0812-8890-4412', type: 'tel' },
+			{ label: 'Email Aktif', value: 'dimas.wijaya@email.com', type: 'email' },
+			{ label: 'No. WhatsApp', value: '0812-3456-7890', type: 'tel' },
 			{ label: 'Posisi yang Dilamar', value: 'Supply Chain Supervisor', type: 'text' },
 			{ label: 'Pendidikan Terakhir', value: 'S1 Teknik Industri', type: 'text' },
 			{ label: 'Kode Kandidat', value: 'BCS-KND-2026-084', type: 'text' }
@@ -159,7 +160,7 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
 	{
 		type: 'kandidat-karyawan',
 		label: 'Kandidat Karyawan',
-		username: 'raka.pratama@email.com',
+		username: 'dimas.wijaya@email.com',
 		password: 'bcs-assessment-2026'
 	},
 	{
@@ -190,6 +191,7 @@ export function resolveParticipantTypeByAccount(identifier: string): Participant
 		return 'kandidat-magang';
 	}
 	if (
+		normalized === 'dimas.wijaya@email.com' ||
 		normalized === 'raka.pratama@email.com' ||
 		normalized.includes('bcs-knd') ||
 		normalized.includes('kandidat')

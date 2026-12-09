@@ -96,3 +96,134 @@ export function attachBeforeUnloadGuard(isActive: () => boolean): () => void {
 	window.addEventListener('beforeunload', onBeforeUnload);
 	return () => window.removeEventListener('beforeunload', onBeforeUnload);
 }
+
+/**
+ * Generates an account- and participant-type-scoped `sessionStorage` key
+ * so autosave drafts never leak across accounts in the same browser.
+ */
+export function getScopedAutosaveKey(
+	baseKey: string,
+	participantType: string,
+	username: string
+): string {
+	const safeType = participantType.trim().toLowerCase() || 'default';
+	const safeUser = username.trim().toLowerCase() || 'guest';
+	return `${baseKey}:${safeType}:${safeUser}`;
+}
+
+/**
+ * Removes a single autosave entry from `sessionStorage`.
+ */
+export function removeExamAutosave(storageKey: string): void {
+	if (typeof sessionStorage === 'undefined') return;
+	try {
+		sessionStorage.removeItem(storageKey);
+	} catch {
+		// Ignore storage access errors
+	}
+}
+
+/**
+ * Removes all `bcs_*_autosave` entries (both legacy and scoped) from `sessionStorage`.
+ */
+export function clearAllExamAutosaves(): void {
+	if (typeof sessionStorage === 'undefined') return;
+	try {
+		const keysToRemove: string[] = [];
+		for (let i = 0; i < sessionStorage.length; i++) {
+			const key = sessionStorage.key(i);
+			if (key && key.startsWith('bcs_') && (key.endsWith('_autosave') || key.includes('_autosave:'))) {
+				keysToRemove.push(key);
+			}
+		}
+		for (const key of keysToRemove) {
+			sessionStorage.removeItem(key);
+		}
+	} catch {
+		// Ignore storage access errors
+	}
+}
+
+/**
+ * Checks whether any modal dialog is currently mounted in the DOM.
+ */
+export function hasOpenDialog(): boolean {
+	if (typeof document === 'undefined') return false;
+	return Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'));
+}
+
+const FOCUSABLE_SELECTOR = [
+	'a[href]',
+	'button:not([disabled])',
+	'input:not([disabled]):not([type="hidden"])',
+	'select:not([disabled])',
+	'textarea:not([disabled])',
+	'[tabindex]:not([tabindex="-1"])'
+].join(', ');
+
+/**
+ * Locks body scroll, moves focus into `container`, traps `Tab` / `Shift+Tab`,
+ * handles `Escape` via `onClose`, and restores focus + scroll on cleanup.
+ */
+export function attachDialogFocusTrap(container: HTMLElement, onClose?: () => void): () => void {
+	if (typeof document === 'undefined' || typeof window === 'undefined') return () => {};
+
+	const prevOverflow = document.body.style.overflow;
+	const previousFocused =
+		document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+	document.body.style.overflow = 'hidden';
+
+	function getFocusable(): HTMLElement[] {
+		return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+			(el) => el.offsetParent !== null || el === document.activeElement
+		);
+	}
+
+	const focusables = getFocusable();
+	if (focusables.length > 0) {
+		focusables[0].focus();
+	} else {
+		if (!container.hasAttribute('tabindex')) {
+			container.setAttribute('tabindex', '-1');
+		}
+		container.focus();
+	}
+
+	function onKeyDown(e: KeyboardEvent) {
+		if (e.key === 'Escape') {
+			e.preventDefault();
+			onClose?.();
+			return;
+		}
+		if (e.key !== 'Tab') return;
+
+		const items = getFocusable();
+		if (items.length === 0) {
+			e.preventDefault();
+			return;
+		}
+		const first = items[0];
+		const last = items[items.length - 1];
+		const active = document.activeElement;
+
+		if (e.shiftKey) {
+			if (active === first || !container.contains(active)) {
+				e.preventDefault();
+				last.focus();
+			}
+		} else if (active === last || !container.contains(active)) {
+			e.preventDefault();
+			first.focus();
+		}
+	}
+
+	window.addEventListener('keydown', onKeyDown);
+	return () => {
+		window.removeEventListener('keydown', onKeyDown);
+		document.body.style.overflow = prevOverflow;
+		if (previousFocused && document.contains(previousFocused)) {
+			previousFocused.focus();
+		}
+	};
+}

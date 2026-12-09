@@ -4,6 +4,7 @@ import {
 	PARTICIPANT_CONFIGS,
 	resolveParticipantTypeByAccount
 } from '$lib/data/participants';
+import { clearAllExamAutosaves, getScopedAutosaveKey } from '$lib/utils/exam';
 import type {
 	ParticipantConfig,
 	ParticipantProfileField,
@@ -128,7 +129,7 @@ class AssessmentStore {
 		}
 	}
 
-	private persist() {
+	private persistSession() {
 		if (!browser) return;
 		try {
 			const sessionPayload: SessionState = {
@@ -141,7 +142,10 @@ class AssessmentStore {
 		} catch {
 			// Ignore quota errors
 		}
+	}
 
+	private persistLocal() {
+		if (!browser) return;
 		try {
 			const payload: PersistedState = {
 				participantType: this.participantType,
@@ -153,6 +157,11 @@ class AssessmentStore {
 		} catch {
 			// Ignore quota errors
 		}
+	}
+
+	private persist() {
+		this.persistSession();
+		this.persistLocal();
 	}
 
 	get activeConfig(): ParticipantConfig {
@@ -228,8 +237,40 @@ class AssessmentStore {
 			} catch {
 				// Ignore storage access errors
 			}
+			clearAllExamAutosaves();
 		}
-		this.persist();
+		this.persistLocal();
+	}
+
+	getAutosaveKey(testId: TestId): string {
+		return getScopedAutosaveKey(`bcs_${testId}_autosave`, this.participantType, this.username);
+	}
+
+	isTestAssigned(testId: TestId, type: ParticipantType = this.participantType): boolean {
+		return PARTICIPANT_CONFIGS[type].tests.some((t) => t.id === testId);
+	}
+
+	validateProfile(type: ParticipantType = this.participantType): Record<string, string> {
+		const errors: Record<string, string> = {};
+		const fields = this.getProfileFields(type);
+		for (const field of fields) {
+			const val = field.value.trim();
+			if (field.label === 'Nama Lengkap' && val.length < 2) {
+				errors[field.label] = 'Nama lengkap wajib diisi (minimal 2 karakter).';
+			} else if (field.label === 'Email Aktif') {
+				if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+					errors[field.label] = 'Format email tidak valid.';
+				}
+			} else if (field.label === 'No. WhatsApp') {
+				const digits = val.replace(/\D/g, '');
+				if (digits.length < 9) {
+					errors[field.label] = 'Nomor WhatsApp minimal 9 digit angka.';
+				}
+			} else if (!val) {
+				errors[field.label] = `${field.label} tidak boleh kosong.`;
+			}
+		}
+		return errors;
 	}
 
 	agreeGuidelines() {
@@ -279,7 +320,8 @@ class AssessmentStore {
 		answeredCount: number,
 		totalCount: number,
 		summary?: string,
-		type: ParticipantType = this.participantType
+		type: ParticipantType = this.participantType,
+		answers?: Record<string, unknown>
 	) {
 		if (this.submittedByParticipant[type] || this.isTestCompleted(testId, type)) return;
 		const now = new Date().toISOString();
@@ -290,7 +332,8 @@ class AssessmentStore {
 				answeredCount,
 				totalCount,
 				completedAt: now,
-				summary
+				summary,
+				answers
 			},
 			type
 		);
@@ -301,13 +344,28 @@ class AssessmentStore {
 		return tests.filter((t) => this.getTestProgress(t.id, type).status === 'completed').length;
 	}
 
-	submitAssessment(type: ParticipantType = this.participantType): SubmissionRecord {
+	submitAssessment(
+		type: ParticipantType = this.participantType,
+		prebuiltRecord?: SubmissionRecord
+	): SubmissionRecord | null {
 		const existing = this.submittedByParticipant[type];
 		if (existing) return existing;
 		const config = PARTICIPANT_CONFIGS[type];
-		const receiptRandom = Math.floor(1000 + Math.random() * 9000);
-		const record: SubmissionRecord = {
-			receiptId: `BCS-ASM-2026-${receiptRandom}`,
+		if (this.getCompletedCount(type) < config.tests.length) {
+			return null;
+		}
+		const year = new Date().getFullYear();
+		let receiptRandom = Math.floor(1000 + Math.random() * 9000);
+		if (
+			typeof globalThis.crypto !== 'undefined' &&
+			typeof globalThis.crypto.getRandomValues === 'function'
+		) {
+			const arr = new Uint32Array(1);
+			globalThis.crypto.getRandomValues(arr);
+			receiptRandom = 1000 + (arr[0] % 9000);
+		}
+		const record: SubmissionRecord = prebuiltRecord ?? {
+			receiptId: `BCS-ASM-${year}-${receiptRandom}`,
 			submittedAt: new Date().toISOString(),
 			participantType: type,
 			candidateName: this.getCandidateName(type),
@@ -336,14 +394,10 @@ class AssessmentStore {
 			try {
 				localStorage.removeItem(STORAGE_KEY);
 				sessionStorage.removeItem(SESSION_KEY);
-				sessionStorage.removeItem('bcs_tiu_autosave');
-				sessionStorage.removeItem('bcs_cfit_autosave');
-				sessionStorage.removeItem('bcs_kraepelin_autosave');
-				sessionStorage.removeItem('bcs_papi_autosave');
-				sessionStorage.removeItem('bcs_tbc_autosave');
 			} catch {
 				// Ignore storage access errors
 			}
+			clearAllExamAutosaves();
 		}
 	}
 }

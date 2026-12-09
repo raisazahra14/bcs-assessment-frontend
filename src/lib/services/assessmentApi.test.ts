@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { assessmentApi } from './assessmentApi';
+
+describe('assessmentApi backend-ready adapter', () => {
+	it('strips answer keys from CFIT, TIU, and TBC question DTOs', async () => {
+		const cfit = await assessmentApi.getCfitPackage();
+		expect(Object.keys(cfit.items)).toHaveLength(50);
+		for (const item of Object.values(cfit.items)) {
+			expect('correctKeys' in item).toBe(false);
+			expect(item.stimulus.svg).toBeTruthy();
+		}
+
+		const tiu = await assessmentApi.getTiuPackage();
+		expect(tiu.items).toHaveLength(25);
+		for (const item of tiu.items) {
+			expect('correctKey' in item).toBe(false);
+			expect(item.options).toHaveLength(5);
+		}
+
+		const tbc = await assessmentApi.getTbcPackage();
+		expect(tbc.items).toHaveLength(10);
+		for (const item of tbc.items) {
+			expect('correctKey' in item).toBe(false);
+			expect(item.options).toHaveLength(4);
+		}
+	});
+
+	it('validates demo credentials and custom invite passwords on login', async () => {
+		await expect(
+			assessmentApi.login({
+				username: 'nadia.putri@kampus.ac.id',
+				password: 'wrong-password'
+			})
+		).rejects.toThrow();
+
+		const demoOk = await assessmentApi.login({
+			username: 'dimas.wijaya@email.com',
+			password: 'bcs-assessment-2026'
+		});
+		expect(demoOk.participantType).toBe('kandidat-karyawan');
+
+		await expect(
+			assessmentApi.login({
+				username: 'custom.user@email.com',
+				password: '123'
+			})
+		).rejects.toThrow();
+
+		const customOk = await assessmentApi.login({
+			username: 'custom.user@email.com',
+			password: 'secret-invite-pass'
+		});
+		expect(customOk.username).toBe('custom.user@email.com');
+	});
+
+	it('generates receipt records using dynamic year on finalizeAssessment', async () => {
+		const currentYear = String(new Date().getFullYear());
+		const rec = await assessmentApi.finalizeAssessment({
+			participantType: 'kandidat-magang',
+			username: 'nadia.putri@kampus.ac.id',
+			candidateName: 'Nadia Putri',
+			candidateCode: 'BCS-MGG-2026-019',
+			profile: { 'Nama Lengkap': 'Nadia Putri' },
+			completedTests: ['kraepelin', 'papi', 'cfit'],
+			testAnswers: {}
+		});
+		expect(rec.receiptId.startsWith(`BCS-ASM-${currentYear}-`)).toBe(true);
+		expect(rec.completedTests).toEqual(['kraepelin', 'papi', 'cfit']);
+	});
+});

@@ -3,11 +3,43 @@
 	import { theme } from '$lib/theme.svelte';
 	import { assessment } from '$lib/stores/assessment.svelte';
 
+	const currentYear = new Date().getFullYear();
 	let activeTab = $state<'peringatan' | 'panduan'>('peringatan');
+	let hasVisitedPanduanTab = $state(false);
 	let agreed = $state(false);
 	let errorMsg = $state('');
+	let tabPeringatanEl = $state<HTMLButtonElement | null>(null);
+	let tabPanduanEl = $state<HTMLButtonElement | null>(null);
+
+	function selectTab(tab: 'peringatan' | 'panduan', focusTab = false) {
+		activeTab = tab;
+		if (tab === 'panduan') {
+			hasVisitedPanduanTab = true;
+			errorMsg = '';
+		}
+		if (focusTab) {
+			(tab === 'peringatan' ? tabPeringatanEl : tabPanduanEl)?.focus();
+		}
+	}
+
+	function handleTabKeyDown(e: KeyboardEvent) {
+		if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+			e.preventDefault();
+			selectTab(activeTab === 'peringatan' ? 'panduan' : 'peringatan', true);
+		} else if (e.key === 'Home') {
+			e.preventDefault();
+			selectTab('peringatan', true);
+		} else if (e.key === 'End') {
+			e.preventDefault();
+			selectTab('panduan', true);
+		}
+	}
 
 	function handleContinue() {
+		if (!hasVisitedPanduanTab) {
+			errorMsg = 'Silakan baca tab "Panduan Akun & Sistem" terlebih dahulu sebelum melanjutkan.';
+			return;
+		}
 		if (!agreed) {
 			errorMsg = 'Silakan centang persetujuan syarat dan ketentuan terlebih dahulu sebelum melanjutkan.';
 			return;
@@ -57,41 +89,51 @@
 	<!-- Two Pill Tabs -->
 	<div role="tablist" aria-label="Bagian penjelasan asesmen" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 		<button
+			bind:this={tabPeringatanEl}
+			id="tab-peringatan"
 			role="tab"
 			aria-selected={activeTab === 'peringatan'}
+			aria-controls="panel-peringatan"
+			tabindex={activeTab === 'peringatan' ? 0 : -1}
 			type="button"
-			onclick={() => (activeTab = 'peringatan')}
+			onclick={() => selectTab('peringatan')}
+			onkeydown={handleTabKeyDown}
 			class="flex items-center justify-between gap-3 px-5 py-3.5 rounded-2xl border text-xs font-bold transition-all cursor-pointer {activeTab === 'peringatan' ? 'bg-rose-600 text-white border-rose-500 shadow-lg shadow-rose-600/20' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700'}"
 		>
 			<span class="flex items-center gap-2">
 				<span class="material-symbols-outlined text-lg">warning</span>
 				<span>PERINGATAN HAK CIPTA & UU ITE</span>
 			</span>
-			<span class="material-symbols-outlined text-lg">
-				{activeTab === 'peringatan' ? 'expand_less' : 'expand_more'}
+			<span class="material-symbols-outlined text-lg fill">
+				check_circle
 			</span>
 		</button>
 
 		<button
+			bind:this={tabPanduanEl}
+			id="tab-panduan"
 			role="tab"
 			aria-selected={activeTab === 'panduan'}
+			aria-controls="panel-panduan"
+			tabindex={activeTab === 'panduan' ? 0 : -1}
 			type="button"
-			onclick={() => (activeTab = 'panduan')}
+			onclick={() => selectTab('panduan')}
+			onkeydown={handleTabKeyDown}
 			class="flex items-center justify-between gap-3 px-5 py-3.5 rounded-2xl border text-xs font-bold transition-all cursor-pointer {activeTab === 'panduan' ? 'bg-indigo-600 text-white border-indigo-500 shadow-lg shadow-indigo-600/20' : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-300 dark:hover:border-slate-700'}"
 		>
 			<span class="flex items-center gap-2">
 				<span class="material-symbols-outlined text-lg">menu_book</span>
 				<span>Panduan Akun & Sistem</span>
 			</span>
-			<span class="material-symbols-outlined text-lg">
-				{activeTab === 'panduan' ? 'expand_less' : 'expand_more'}
+			<span class="material-symbols-outlined text-lg {hasVisitedPanduanTab ? 'fill' : ''}">
+				{hasVisitedPanduanTab ? 'check_circle' : 'radio_button_unchecked'}
 			</span>
 		</button>
 	</div>
 
 	<!-- TAB PANEL 1: PERINGATAN -->
 	{#if activeTab === 'peringatan'}
-		<section role="tabpanel" class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 md:p-8 shadow-sm space-y-5">
+		<div id="panel-peringatan" role="tabpanel" aria-labelledby="tab-peringatan" tabindex="0" class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 md:p-8 shadow-sm space-y-5">
 			<p class="text-sm font-bold text-slate-900 dark:text-white">
 				Aplikasi Kami dilindungi Undang-Undang terkait Hak Cipta dan Merek.
 			</p>
@@ -128,17 +170,17 @@
 			<div class="flex justify-end">
 				<button
 					type="button"
-					onclick={() => (activeTab = 'panduan')}
+					onclick={() => selectTab('panduan')}
 					class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-xs font-bold hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-all cursor-pointer"
 				>
 					<span>Lanjut Baca Panduan Akun & Sistem</span>
 					<span class="material-symbols-outlined text-base">arrow_forward</span>
 				</button>
 			</div>
-		</section>
+		</div>
 	{:else}
 		<!-- TAB PANEL 2: PANDUAN & PERSYARATAN -->
-		<section role="tabpanel" class="space-y-5">
+		<div id="panel-panduan" role="tabpanel" aria-labelledby="tab-panduan" tabindex="0" class="space-y-5">
 			<!-- Account Readiness -->
 			<div class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 md:p-8 shadow-sm space-y-4">
 				<div class="flex items-center gap-2.5">
@@ -193,14 +235,24 @@
 					Pelanggaran hukum yang berkaitan dengan penyebarluasan informasi oleh pihak eksternal berada di luar tanggung jawab PT Buana Centra Swakarsa dan Perusahaan Afiliasi.
 				</p>
 			</div>
-		</section>
+		</div>
 	{/if}
 
 	<!-- CONSENT & CONTINUE ACTION -->
 	<div class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 shadow-sm flex flex-col items-center gap-4 text-center">
 		{#if errorMsg}
-			<div class="w-full max-w-lg p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 text-xs font-semibold">
-				{errorMsg}
+			<div class="w-full max-w-lg p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300 text-xs font-semibold space-y-2">
+				<p>{errorMsg}</p>
+				{#if !hasVisitedPanduanTab}
+					<button
+						type="button"
+						onclick={() => selectTab('panduan')}
+						class="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-indigo-600 text-white text-[11px] font-bold cursor-pointer hover:bg-indigo-500"
+					>
+						<span>Buka Panduan Akun & Sistem</span>
+						<span class="material-symbols-outlined text-sm">arrow_forward</span>
+					</button>
+				{/if}
 			</div>
 		{/if}
 
@@ -228,8 +280,8 @@
 		</button>
 	</div>
 
-		<p class="text-center text-[11px] text-slate-400 dark:text-slate-500 pt-2">
-			Copyright © 2026 PT Buana Centra Swakarsa. All rights reserved.
+		<p class="text-center text-[11px] text-slate-500 dark:text-slate-400 pt-2">
+			Copyright © {currentYear} PT Buana Centra Swakarsa. All rights reserved.
 		</p>
 	</div>
 </div>

@@ -1,8 +1,9 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
-	import { goto } from '$app/navigation';
+	import { beforeNavigate, goto } from '$app/navigation';
 	import { fade } from 'svelte/transition';
 	import { theme } from '$lib/theme.svelte';
+	import { attachDialogFocusTrap } from '$lib/utils/exam';
 
 	interface Props {
 		title: string;
@@ -18,6 +19,8 @@
 		totalCount?: number;
 		itemUnit?: string;
 		confirmBeforeAction?: boolean;
+		confirmFinishOpen?: boolean;
+		blockNavigation?: boolean;
 		hasTimer?: boolean;
 		extraActions?: Snippet;
 	}
@@ -36,61 +39,89 @@
 		totalCount,
 		itemUnit = 'soal',
 		confirmBeforeAction,
+		confirmFinishOpen = $bindable(false),
+		blockNavigation,
 		hasTimer = true,
 		extraActions
 	}: Props = $props();
 
 	let pendingModal = $state<'finish' | 'exit' | null>(null);
+	let dialogEl = $state<HTMLElement | null>(null);
+	let pendingNavTarget = $state<string | null>(null);
+	let bypassNavGuard = false;
 
 	const shouldConfirm = $derived(confirmBeforeAction ?? showFinish);
+	const shouldBlockNavigation = $derived(blockNavigation ?? showFinish);
 	const unansweredCount = $derived(
 		totalCount !== undefined && answeredCount !== undefined
 			? Math.max(0, totalCount - answeredCount)
 			: null
 	);
 
+	function openModal(kind: 'finish' | 'exit') {
+		pendingModal = kind;
+		confirmFinishOpen = kind === 'finish';
+	}
+
+	function closeModal() {
+		pendingModal = null;
+		confirmFinishOpen = false;
+		pendingNavTarget = null;
+	}
+
 	$effect(() => {
-		if (!pendingModal || typeof document === 'undefined') return;
-		const prevOverflow = document.body.style.overflow;
-		document.body.style.overflow = 'hidden';
-
-		function onKeyDown(e: KeyboardEvent) {
-			if (e.key === 'Escape') {
-				e.preventDefault();
-				pendingModal = null;
-			}
+		if (confirmFinishOpen && pendingModal !== 'finish') {
+			pendingModal = 'finish';
+		} else if (!confirmFinishOpen && pendingModal === 'finish') {
+			pendingModal = null;
 		}
+	});
 
-		window.addEventListener('keydown', onKeyDown);
-		return () => {
-			document.body.style.overflow = prevOverflow;
-			window.removeEventListener('keydown', onKeyDown);
-		};
+	$effect(() => {
+		if (!pendingModal || !dialogEl) return;
+		return attachDialogFocusTrap(dialogEl, closeModal);
+	});
+
+	beforeNavigate((navigation) => {
+		if (bypassNavGuard || !shouldBlockNavigation) return;
+		if (navigation.type === 'leave') return;
+		navigation.cancel();
+		const target = navigation.to?.url
+			? `${navigation.to.url.pathname}${navigation.to.url.search}${navigation.to.url.hash}`
+			: exitHref;
+		pendingNavTarget = target;
+		openModal('exit');
 	});
 
 	function handleBrandClick(e: MouseEvent) {
 		if (shouldConfirm) {
 			e.preventDefault();
-			pendingModal = 'exit';
+			pendingNavTarget = exitHref;
+			openModal('exit');
 		}
 	}
 
 	function handleFinishClick() {
 		if (shouldConfirm) {
-			pendingModal = 'finish';
+			openModal('finish');
 		} else {
 			onFinish?.();
 		}
 	}
 
 	function confirmFinish() {
-		pendingModal = null;
+		bypassNavGuard = true;
+		closeModal();
 		onFinish?.();
+		bypassNavGuard = false;
 	}
 
-	function confirmExit() {
-		pendingModal = null;
-		goto(exitHref);
+	async function confirmExit() {
+		const target = pendingNavTarget ?? exitHref;
+		bypassNavGuard = true;
+		closeModal();
+		await goto(target);
+		bypassNavGuard = false;
 	}
 </script>
 
@@ -118,8 +149,8 @@
 		<!-- Right Controls -->
 		<div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
 			{#if progressBadge}
-				<div class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/60 text-indigo-700 dark:text-indigo-300 font-mono text-xs font-bold tabular-nums">
-					<span class="material-symbols-outlined text-sm">{progressIcon}</span>
+				<div class="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/60 text-indigo-700 dark:text-indigo-300 font-mono text-[10px] sm:text-xs font-bold tabular-nums">
+					<span class="material-symbols-outlined text-xs sm:text-sm">{progressIcon}</span>
 					<span>{progressBadge}</span>
 				</div>
 			{/if}
@@ -170,11 +201,12 @@
 			type="button"
 			tabindex="-1"
 			aria-label="Tutup dialog konfirmasi"
-			onclick={() => (pendingModal = null)}
+			onclick={closeModal}
 			class="absolute inset-0 cursor-default"
 		></button>
 
 		<div
+			bind:this={dialogEl}
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="test-confirm-title"
@@ -226,7 +258,7 @@
 				<div class="flex flex-col-reverse sm:flex-row items-center gap-2.5 pt-1">
 					<button
 						type="button"
-						onclick={() => (pendingModal = null)}
+						onclick={closeModal}
 						class="w-full sm:flex-1 py-2.5 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-all cursor-pointer"
 					>
 						Lanjutkan Tes
@@ -260,7 +292,7 @@
 				<div class="flex flex-col-reverse sm:flex-row items-center gap-2.5 pt-1">
 					<button
 						type="button"
-						onclick={() => (pendingModal = null)}
+						onclick={closeModal}
 						class="w-full sm:flex-1 py-2.5 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-all cursor-pointer"
 					>
 						Tetap di Halaman Tes

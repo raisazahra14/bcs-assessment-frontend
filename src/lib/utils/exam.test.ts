@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	attachBeforeUnloadGuard,
+	clearAllExamAutosaves,
 	computeRemainingSeconds,
 	createDeadlineTimestamp,
+	getScopedAutosaveKey,
 	readExamAutosave,
+	removeExamAutosave,
 	startWallClockTicker,
 	writeExamAutosave
 } from './exam';
@@ -113,5 +116,38 @@ describe('exam utilities', () => {
 
 		cleanup();
 		expect(listeners.has('beforeunload')).toBe(false);
+	});
+
+	it('scopes autosave keys by participant and username and cleans them safely', () => {
+		expect(getScopedAutosaveKey('bcs_tiu_autosave', 'Karyawan', 'Raka@BCS.co.id')).toBe(
+			'bcs_tiu_autosave:karyawan:raka@bcs.co.id'
+		);
+		expect(getScopedAutosaveKey('bcs_tiu_autosave', '', '')).toBe(
+			'bcs_tiu_autosave:default:guest'
+		);
+
+		const store = new Map<string, string>();
+		vi.stubGlobal('sessionStorage', {
+			get length() {
+				return store.size;
+			},
+			key: (i: number) => Array.from(store.keys())[i] ?? null,
+			getItem: (k: string) => store.get(k) ?? null,
+			setItem: (k: string, v: string) => store.set(k, v),
+			removeItem: (k: string) => store.delete(k)
+		});
+
+		store.set('bcs_tiu_autosave:karyawan:a', '{}');
+		store.set('bcs_cfit_autosave', '{}');
+		store.set('unrelated_key', 'keep');
+
+		removeExamAutosave('bcs_cfit_autosave');
+		expect(store.has('bcs_cfit_autosave')).toBe(false);
+
+		store.set('bcs_papi_autosave:kandidat-magang:b', '{}');
+		clearAllExamAutosaves();
+		expect(store.has('bcs_tiu_autosave:karyawan:a')).toBe(false);
+		expect(store.has('bcs_papi_autosave:kandidat-magang:b')).toBe(false);
+		expect(store.get('unrelated_key')).toBe('keep');
 	});
 });

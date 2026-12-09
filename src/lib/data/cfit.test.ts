@@ -1,0 +1,65 @@
+import { describe, expect, it } from 'vitest';
+import { parseSafeSvg } from '$lib/utils/svgSanitizer';
+import { CFIT_SUBTESTS, getCfitExample, getCfitPuzzle } from './cfit';
+
+describe('CFIT puzzle bank integrity', () => {
+	it('generates 50 valid SVG puzzles across 4 subtests without sanitizer drops', () => {
+		let totalCount = 0;
+		for (const sub of CFIT_SUBTESTS) {
+			for (let q = 0; q < sub.totalQ; q++) {
+				totalCount += 1;
+				const puzzle = getCfitPuzzle(sub.id, q);
+				expect(puzzle.correctKeys).toHaveLength(sub.multiPick);
+				for (const key of puzzle.correctKeys) {
+					expect(sub.optionKeys).toContain(key);
+				}
+				const parsed = parseSafeSvg(puzzle.stimulusHtml);
+				expect(parsed).not.toBeNull();
+				expect(parsed?.tag).toBe('svg');
+			}
+		}
+		expect(totalCount).toBe(50);
+	});
+
+	it('ensures all 13 Test 1 series puzzles have 6 visually distinct options (no duplicate correct frame)', () => {
+		const sub0 = CFIT_SUBTESTS[0];
+		for (let q = 0; q < sub0.totalQ; q++) {
+			const puzzle = getCfitPuzzle(0, q);
+			const parsed = parseSafeSvg(puzzle.stimulusHtml)!;
+			// Option frames sit below y=108 separator; extract geometry per option slot (x ranges 14..540)
+			const optionSignatures: string[] = [];
+			for (let idx = 0; idx < 6; idx++) {
+				const minX = 14 + idx * 88;
+				const maxX = minX + 72;
+				const slotNodes = parsed.children.filter((node) => {
+					if (node.tag === 'text') return false;
+					if (node.tag === 'g') {
+						const t = node.attrs.transform ?? '';
+						const m = /translate\(([\d.]+)\s+([\d.]+)\)/.exec(t);
+						if (!m) return false;
+						const cx = Number(m[1]);
+						const cy = Number(m[2]);
+						return cy > 115 && cx >= minX && cx <= maxX;
+					}
+					const xAttr = Number(node.attrs.x ?? node.attrs.cx ?? '0');
+					const yAttr = Number(node.attrs.y ?? node.attrs.cy ?? '0');
+					return yAttr > 115 && xAttr >= minX && xAttr <= maxX;
+				});
+				const signature = slotNodes
+					.map((n) => `${n.tag}:${n.attrs.transform ?? ''}:${n.attrs.width ?? ''}:${n.attrs.height ?? ''}:${n.attrs.cx ?? ''}:${n.attrs.cy ?? ''}:${n.attrs.fill ?? ''}`)
+					.join('|');
+				optionSignatures.push(signature);
+			}
+			expect(new Set(optionSignatures).size).toBe(6);
+		}
+	});
+
+	it('provides dedicated intro examples distinct from active Q1 items', () => {
+		for (const sub of CFIT_SUBTESTS) {
+			const ex = getCfitExample(sub.id);
+			const q1 = getCfitPuzzle(sub.id, 0);
+			expect(ex.stimulusHtml).not.toBe(q1.stimulusHtml);
+			expect(parseSafeSvg(ex.stimulusHtml)).not.toBeNull();
+		}
+	});
+});

@@ -9,14 +9,15 @@ const QUESTION_MARK_SVG = svgBox(
 );
 
 function buildRotationSet(index: number): TiuQuestion {
+	const seq = Math.floor(index / 3);
 	const baseAngles = [0, 45, 90, 135, 180, 225, 270];
-	const base = baseAngles[index % baseAngles.length];
-	const delta = index % 2 === 0 ? 90 : 45;
+	const base = baseAngles[seq % baseAngles.length];
+	const delta = seq % 2 === 0 ? 90 : 45;
 	const a2 = (base + delta) % 360;
 	const b1 = (base + 45) % 360;
 	const b2 = (b1 + delta) % 360;
-	const fillA = index % 3 === 0 ? 'currentColor' : '#6366f1';
-	const fillB = index % 3 === 1 ? '#6366f1' : 'currentColor';
+	const fillA = seq % 3 === 0 ? 'currentColor' : '#6366f1';
+	const fillB = seq % 3 === 1 ? '#6366f1' : 'currentColor';
 
 	const arrow = (angle: number, stroke: string, hasDot: boolean) =>
 		svgBox(
@@ -61,10 +62,23 @@ function buildRotationSet(index: number): TiuQuestion {
 }
 
 function buildPolygonScaleSet(index: number): TiuQuestion {
-	const countBase = (index % 3) + 2;
+	const seq = Math.floor(index / 3);
+	const countBase = (seq % 3) + 1;
 	const countNext = countBase + 1;
 	const countSecond = countBase + 2;
 	const countAnswer = countSecond + 1;
+
+	const shapePairs: Array<['rect' | 'circle' | 'diamond', 'rect' | 'circle' | 'diamond']> = [
+		['rect', 'diamond'],
+		['circle', 'rect'],
+		['diamond', 'circle']
+	];
+	const [shapeA, shapeB] = shapePairs[seq % shapePairs.length];
+	const distractorShape = (['rect', 'circle', 'diamond'] as const).find(
+		(s) => s !== shapeA && s !== shapeB
+	)!;
+	const startFilled = seq % 2 === 0;
+	const endFilled = !startFilled;
 
 	const drawDots = (n: number, shape: 'circle' | 'rect' | 'diamond', filled: boolean) => {
 		const positions: [number, number][] = [
@@ -94,10 +108,10 @@ function buildPolygonScaleSet(index: number): TiuQuestion {
 	const keys: Array<'A' | 'B' | 'C' | 'D' | 'E'> = ['A', 'B', 'C', 'D', 'E'];
 	const correctIdx = (index + 2) % 5;
 	const wrongConfigs: Array<[number, 'circle' | 'rect' | 'diamond', boolean]> = [
-		[Math.max(1, countAnswer - 1), 'diamond', false],
-		[countAnswer, 'diamond', true],
-		[Math.min(7, countAnswer + 1), 'diamond', false],
-		[countSecond, 'circle', false]
+		[Math.max(1, countAnswer - 1), shapeB, endFilled],
+		[countAnswer, shapeB, startFilled],
+		[Math.min(7, countAnswer + 1), shapeB, endFilled],
+		[countSecond, distractorShape, endFilled]
 	];
 	let wPtr = 0;
 
@@ -106,16 +120,16 @@ function buildPolygonScaleSet(index: number): TiuQuestion {
 		category: 'Penambahan & Inversi Isi',
 		prompt: 'Amati perubahan jumlah elemen dan jenis isian (penuh ke garis luar) pada pasangan gambar berikut.',
 		stimuli: [
-			drawDots(countBase, 'rect', true),
-			drawDots(countNext, 'rect', false),
-			drawDots(countSecond, 'diamond', true),
+			drawDots(countBase, shapeA, startFilled),
+			drawDots(countNext, shapeA, endFilled),
+			drawDots(countSecond, shapeB, startFilled),
 			QUESTION_MARK_SVG
 		],
 		questionIndex: 3,
 		correctKey: keys[correctIdx],
 		options: keys.map((key, idx) => {
 			if (idx === correctIdx) {
-				return { key, svg: drawDots(countAnswer, 'diamond', false) };
+				return { key, svg: drawDots(countAnswer, shapeB, endFilled) };
 			}
 			const [n, sh, fl] = wrongConfigs[wPtr++];
 			return { key, svg: drawDots(n, sh, fl) };
@@ -150,7 +164,7 @@ function buildMirrorShiftSet(index: number): TiuQuestion {
 	const correctIdx = (index + 1) % 5;
 	const wrongs: Array<[0 | 1 | 2 | 3, boolean, boolean]> = [
 		[c3, true, true],
-		[((c4 + 1) % 4) as 0 | 1 | 2 | 3, false, true],
+		[c2, false, true],
 		[c4, true, false],
 		[c1, false, true]
 	];
@@ -274,11 +288,12 @@ const FIGURATIVE_SET: TiuQuestion = {
 	]
 };
 
+export const TIU_EXAMPLE_QUESTION: TiuQuestion = DOT_EXAMPLE_SET;
 export const TIU_TOTAL_QUESTIONS = 25;
 export const TIU_DURATION_SECONDS = 7 * 60; // 7 Menit
 
 export const TIU_QUESTIONS: TiuQuestion[] = Array.from({ length: TIU_TOTAL_QUESTIONS }, (_, i) => {
-	if (i === 0) return DOT_EXAMPLE_SET;
+	if (i === 0) return buildRotationSet(0);
 	if (i === 1) return FIGURATIVE_SET;
 	if (i % 3 === 2) return buildRotationSet(i);
 	if (i % 3 === 0) return buildPolygonScaleSet(i);
