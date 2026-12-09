@@ -418,7 +418,7 @@
 							<circle cx="62" cy="228" r="10" fill="none" stroke="currentColor" stroke-width="1.8" />
 							<rect x="55" y="221" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" />
 							<circle cx="62" cy="228" r="3" fill="#f59e0b" />
-							<text x="84" y="232" fill="currentColor" font-family="sans-serif" font-weight="700" font-size="11">4 Bagian • Total 12,5 Menit (50 Soal)</text>
+							<text x="84" y="232" fill="currentColor" font-family="sans-serif" font-weight="700" font-size="11">4 Bagian • 50 Soal • Memiliki Batas Waktu</text>
 						</svg>
 					</div>
 				</div>
@@ -426,7 +426,7 @@
 				<div class="lg:col-span-7 space-y-5">
 					<div class="space-y-2">
 						<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-							4 Subtes • 50 Soal • 12,5 Menit
+							4 Subtes • 50 Soal • Memiliki Batas Waktu Pengerjaan
 						</span>
 						<h1 class="text-2xl md:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
 							Cognitive
@@ -472,11 +472,8 @@
 					{#each subtests as sub}
 						{@const example = pkg?.examples[sub.id]}
 						<article class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-sm space-y-3">
-							<div class="flex items-center justify-between gap-2">
+							<div>
 								<h3 class="text-sm font-black text-slate-900 dark:text-white">{sub.guideTitle}</h3>
-								<span class="inline-flex items-center px-3 py-1 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-mono text-[11px] font-bold shrink-0">
-									{sub.durationLabel}
-								</span>
 							</div>
 							<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{sub.guideBody}</p>
 							{#if example}

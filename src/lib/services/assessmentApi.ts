@@ -46,11 +46,11 @@ export interface AssessmentApiClient {
 	finalizeAssessment(payload: FinalizeAssessmentPayload): Promise<SubmissionRecord>;
 }
 
-const CFIT_EXAMPLE_HINTS: Record<number, string> = {
-	0: 'Jawaban contoh: C (melanjutkan arah rotasi/pola deret)',
-	1: 'Jawaban contoh: A & E (dua gambar berbeda pola)',
-	2: 'Jawaban contoh: C (mengikuti aturan baris dan kolom)',
-	3: 'Jawaban contoh: E (kondisi letak titik identik dengan acuan)'
+const CFIT_EXAMPLE_NOTES: Record<number, string> = {
+	0: 'melanjutkan arah pola deret',
+	1: 'dua gambar berbeda pola',
+	2: 'mengikuti aturan baris dan kolom',
+	3: 'kondisi letak titik identik dengan acuan'
 };
 
 function generateReceiptSuffix(): number {
@@ -132,13 +132,16 @@ export const mockAssessmentApi: AssessmentApiClient = {
 
 		for (const sub of CFIT_SUBTESTS) {
 			const ex = getCfitExample(sub.id);
+			const note = CFIT_EXAMPLE_NOTES[sub.id];
 			examples[sub.id] = {
 				subtestId: sub.id,
 				stimulus: {
 					svg: ex.stimulusHtml,
 					alt: `${sub.guideTitle} contoh soal`
 				},
-				answerHint: CFIT_EXAMPLE_HINTS[sub.id] ?? `Jawaban contoh: ${ex.correctKeys.join(' & ')}`
+				answerHint: note
+					? `Jawaban contoh: ${ex.correctKeys.join(' & ')} (${note})`
+					: `Jawaban contoh: ${ex.correctKeys.join(' & ')}`
 			};
 
 			for (let q = 0; q < sub.totalQ; q++) {

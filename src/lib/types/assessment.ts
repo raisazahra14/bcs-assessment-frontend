@@ -5,7 +5,8 @@ export type TestId = 'kraepelin' | 'papi' | 'cfit' | 'tiu' | 'tbc';
 export interface ParticipantProfileField {
 	label: string;
 	value: string;
-	type: 'text' | 'email' | 'tel';
+	type: 'text' | 'email' | 'tel' | 'select';
+	options?: string[];
 }
 
 export interface TestModuleMeta {

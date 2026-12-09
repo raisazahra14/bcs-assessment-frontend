@@ -50,9 +50,6 @@
 		}
 		await assessmentApi.updateProfile(assessment.participantType, profileMap);
 		profileSavedToast = true;
-		setTimeout(() => {
-			profileSavedToast = false;
-		}, 2500);
 	}
 
 	async function handleSubmitAssessment() {
@@ -109,12 +106,6 @@
 			}, 2000);
 		} catch {
 			// Ignore clipboard permission errors
-		}
-	}
-
-	function printReceipt() {
-		if (typeof window !== 'undefined') {
-			window.print();
 		}
 	}
 
@@ -227,7 +218,10 @@
 			{:else}
 				<button
 					type="button"
-					onclick={() => (showProfileEditor = !showProfileEditor)}
+					onclick={() => {
+						showProfileEditor = !showProfileEditor;
+						profileSavedToast = false;
+					}}
 					class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-all cursor-pointer self-start sm:self-auto"
 				>
 					<span class="material-symbols-outlined text-base">{showProfileEditor ? 'expand_less' : 'edit'}</span>
@@ -245,23 +239,6 @@
 					</div>
 				{/each}
 			</div>
-			{#if profileFields.length > 4}
-				<div class="flex justify-end">
-					{#if activeSubmission}
-						<span class="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-							+{profileFields.length - 4} kolom identitas lainnya tersimpan
-						</span>
-					{:else}
-						<button
-							type="button"
-							onclick={() => (showProfileEditor = true)}
-							class="text-[11px] font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
-						>
-							+{profileFields.length - 4} kolom identitas lainnya — klik untuk lihat & ubah
-						</button>
-					{/if}
-				</div>
-			{/if}
 		{:else}
 			<form onsubmit={handleSaveProfile} class="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800/80">
 				<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -271,24 +248,50 @@
 							<span class="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
 								{field.label}
 							</span>
-							<input
-								type={field.type}
-								value={field.value}
-								aria-invalid={Boolean(fieldError)}
-								oninput={(e) => {
-									assessment.updateProfileField(
-										assessment.participantType,
-										field.label,
-										(e.currentTarget as HTMLInputElement).value
-									);
-									if (fieldError) {
-										const nextErrs = { ...profileErrors };
-										delete nextErrs[field.label];
-										profileErrors = nextErrs;
-									}
-								}}
-								class="w-full bg-slate-50 dark:bg-slate-800/80 border {fieldError ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 dark:border-slate-700 focus:border-indigo-500 focus:ring-indigo-500/20'} rounded-2xl py-2.5 px-3.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 font-medium"
-							/>
+							{#if field.type === 'select' && field.options}
+								<select
+									value={field.value}
+									aria-invalid={Boolean(fieldError)}
+									onchange={(e) => {
+										profileSavedToast = false;
+										assessment.updateProfileField(
+											assessment.participantType,
+											field.label,
+											(e.currentTarget as HTMLSelectElement).value
+										);
+										if (fieldError) {
+											const nextErrs = { ...profileErrors };
+											delete nextErrs[field.label];
+											profileErrors = nextErrs;
+										}
+									}}
+									class="w-full bg-slate-50 dark:bg-slate-800/80 border {fieldError ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 dark:border-slate-700 focus:border-indigo-500 focus:ring-indigo-500/20'} rounded-2xl py-2.5 px-3.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 font-medium cursor-pointer"
+								>
+									{#each field.options as option}
+										<option value={option}>{option}</option>
+									{/each}
+								</select>
+							{:else}
+								<input
+									type={field.type}
+									value={field.value}
+									aria-invalid={Boolean(fieldError)}
+									oninput={(e) => {
+										profileSavedToast = false;
+										assessment.updateProfileField(
+											assessment.participantType,
+											field.label,
+											(e.currentTarget as HTMLInputElement).value
+										);
+										if (fieldError) {
+											const nextErrs = { ...profileErrors };
+											delete nextErrs[field.label];
+											profileErrors = nextErrs;
+										}
+									}}
+									class="w-full bg-slate-50 dark:bg-slate-800/80 border {fieldError ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 dark:border-slate-700 focus:border-indigo-500 focus:ring-indigo-500/20'} rounded-2xl py-2.5 px-3.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 font-medium"
+								/>
+							{/if}
 							{#if fieldError}
 								<span class="block text-[11px] font-semibold text-rose-600 dark:text-rose-400">{fieldError}</span>
 							{/if}
@@ -296,28 +299,33 @@
 					{/each}
 				</div>
 
-				<div class="flex flex-wrap items-center justify-between gap-3 pt-1">
-					{#if Object.keys(profileErrors).length > 0}
-						<span class="inline-flex items-center gap-1.5 text-xs font-bold text-rose-600 dark:text-rose-400">
-							<span class="material-symbols-outlined text-base">error</span>
-							<span>Periksa kembali kolom yang masih belum valid.</span>
-						</span>
-					{:else if profileSavedToast}
-						<span class="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-							<span class="material-symbols-outlined text-base">check_circle</span>
-							<span>Perubahan data diri tersimpan otomatis di perangkat Anda.</span>
-						</span>
-					{:else}
-						<span class="text-[11px] text-slate-500 dark:text-slate-400">Perubahan data disimpan secara otomatis.</span>
-					{/if}
-
-					<button
-						type="submit"
-						class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
+				{#if profileSavedToast}
+					<div
+						role="status"
+						class="flex items-center gap-2.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60 px-4 py-3 text-xs font-bold text-emerald-700 dark:text-emerald-300"
 					>
-						Simpan Data Diri
-					</button>
-				</div>
+						<span class="material-symbols-outlined text-base fill shrink-0">check_circle</span>
+						<span>Perubahan data diri tersimpan otomatis di perangkat Anda.</span>
+					</div>
+				{:else}
+					<div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+						{#if Object.keys(profileErrors).length > 0}
+							<span class="inline-flex items-center gap-1.5 text-xs font-bold text-rose-600 dark:text-rose-400">
+								<span class="material-symbols-outlined text-base">error</span>
+								<span>Periksa kembali kolom yang masih belum valid.</span>
+							</span>
+						{:else}
+							<span class="text-[11px] text-slate-500 dark:text-slate-400">Perubahan data disimpan secara otomatis.</span>
+						{/if}
+
+						<button
+							type="submit"
+							class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
+						>
+							Simpan Data Diri
+						</button>
+					</div>
+				{/if}
 			</form>
 		{/if}
 	</section>
@@ -611,7 +619,7 @@
 			tabindex="-1"
 			aria-label="Tutup bukti pengiriman"
 			onclick={() => (submissionModal = null)}
-			class="absolute inset-0 cursor-default print:hidden"
+			class="absolute inset-0 cursor-default"
 		></button>
 
 		<div
@@ -619,7 +627,7 @@
 			role="dialog"
 			aria-modal="true"
 			aria-labelledby="receipt-title"
-			class="print-receipt relative z-10 w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 md:p-8 shadow-2xl space-y-5 text-center"
+			class="relative z-10 w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 md:p-8 shadow-2xl space-y-5 text-center"
 		>
 			<div class="w-16 h-16 rounded-3xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mx-auto">
 				<span class="material-symbols-outlined text-3xl fill">task_alt</span>
@@ -634,7 +642,7 @@
 						type="button"
 						onclick={() => submissionModal && copyReceiptId(submissionModal.receiptId)}
 						title="Salin nomor resi"
-						class="print:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold cursor-pointer transition-colors"
+						class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold cursor-pointer transition-colors"
 					>
 						<span class="material-symbols-outlined text-xs">{copiedReceipt ? 'check' : 'content_copy'}</span>
 						<span>{copiedReceipt ? 'Tersalin' : 'Salin'}</span>
@@ -659,23 +667,13 @@
 				</div>
 			</div>
 
-			<div class="print:hidden flex flex-col sm:flex-row items-center gap-2.5">
-				<button
-					type="button"
-					onclick={printReceipt}
-					class="w-full sm:flex-1 py-3 px-4 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-				>
-					<span class="material-symbols-outlined text-base">print</span>
-					<span>Cetak Bukti</span>
-				</button>
-				<button
-					type="button"
-					onclick={() => (submissionModal = null)}
-					class="w-full sm:flex-1 py-3 px-4 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md transition-all cursor-pointer"
-				>
-					Tutup Ringkasan
-				</button>
-			</div>
+			<button
+				type="button"
+				onclick={() => (submissionModal = null)}
+				class="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md transition-all cursor-pointer"
+			>
+				Tutup Ringkasan
+			</button>
 		</div>
 	</div>
 {/if}

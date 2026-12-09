@@ -288,7 +288,7 @@
 				<div class="lg:col-span-6 space-y-6">
 					<div class="space-y-2">
 						<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-							25 Soal • 7 Menit
+							25 Soal • Memiliki Batas Waktu Pengerjaan
 						</span>
 						<h1 class="text-2xl md:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
 							Cognitive
@@ -304,7 +304,7 @@
 							'Amati perubahan pada gambar pertama ke kedua, lalu gunakan aturan yang sama untuk menentukan gambar berikutnya.',
 							'Seluruh 25 soal utama (nomor 1 hingga 25) dihitung dalam penilaian.',
 							'Pilih jawaban yang paling tepat (A–E) untuk setiap soal dan kerjakan secara mandiri.',
-							'Kerjakan dengan teliti dan perhatikan waktu yang tersedia (7 menit otomatis tersubmit saat habis).'
+							'Kerjakan dengan teliti — tes ini memiliki batas waktu pengerjaan dan akan otomatis tersubmit saat waktu habis.'
 						] as rule}
 							<li class="flex items-start gap-2.5">
 								<span class="material-symbols-outlined text-indigo-600 dark:text-indigo-400 text-lg mt-0.5 shrink-0 fill">check_circle</span>

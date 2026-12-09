@@ -577,7 +577,7 @@
 			<!-- Header -->
 			<div class="text-center max-w-2xl mx-auto space-y-2">
 				<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-					50 Kolom • 12,5 Menit
+					50 Kolom • Memiliki Batas Waktu Pengerjaan
 				</span>
 				<h1 class="text-2xl md:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
 					Performance

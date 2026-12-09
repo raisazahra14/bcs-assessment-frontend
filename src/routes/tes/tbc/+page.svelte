@@ -236,7 +236,7 @@
 					</div>
 					<div>
 						<span class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-							10 Soal • 20 Menit
+							10 Soal • Memiliki Batas Waktu Pengerjaan
 						</span>
 						<h1 class="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight mt-1">
 							Tes Bidang & Kompetensi (TBC*)
@@ -250,7 +250,7 @@
 
 				<ul class="space-y-2.5 text-xs md:text-sm text-slate-700 dark:text-slate-300">
 					{#each [
-						'Terdiri dari 10 soal pilihan ganda (A–D) dengan batas waktu total 20 menit.',
+						'Terdiri dari 10 soal pilihan ganda (A–D) yang memiliki batas waktu pengerjaan.',
 						'Anda dapat berpindah nomor soal melalui panel Daftar Soal di sisi kanan.',
 						'Setiap pilihan tersimpan otomatis saat Anda memilih jawaban.'
 					] as rule}
