@@ -20,7 +20,7 @@ Portal asesmen psikotes digital **PT Buana Centra Swakarsa (BCS)**
 - `/tes/kraepelin` — **Performance / Tes Koran** (Antrean 3 kolom bergeser `Review - Aktif - Next`, 50×28 digit `1–9`, Keyboard + Numpad sticky + Fullscreen; timer berjalan tersembunyi di latar belakang dan tetap berlanjut akurat saat reload)
 - `/tes/papi` — **Personality / PAPI Kostick** (90 pasang pernyataan forced-choice + drawer navigator 90 nomor + shortcut keyboard; tanpa batas waktu)
 - `/tes/cfit` — **Cognitive / CFIT Skala 3A** (4 Subtes berurutan: Deret, Klasifikasi pilih-2 dengan indikator status lengkap/sebagian, Matriks Pola, Topologi Titik — 50 puzzle + contoh pemanasan terpisah; perpindahan subtes otomatis di latar belakang)
-- `/tes/tiu` — **Cognitive / TIU 5** (Contoh pemanasan terpisah + 25 soal analogi gambar + grid 25 nomor + dukungan `VisualStimulus` SVG/imageUrl; timer berjalan tersembunyi di latar belakang)
+- `/tes/tiu` — **Cognitive / TIU 5** (Contoh pemanasan terpisah + 30 soal analogi gambar + grid 30 nomor + dukungan `VisualStimulus` SVG/imageUrl; timer berjalan tersembunyi di latar belakang)
 - `/tes/tbc` — **Tes Bidang & Kompetensi (TBC\*, kode T005)** (10 soal kompetensi operasional logistik, WMS, dan K3/HSE; timer berjalan tersembunyi di latar belakang)
 
 ## Arsitektur & Kesiapan Backend

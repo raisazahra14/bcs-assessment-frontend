@@ -289,7 +289,7 @@ const FIGURATIVE_SET: TiuQuestion = {
 };
 
 export const TIU_EXAMPLE_QUESTION: TiuQuestion = DOT_EXAMPLE_SET;
-export const TIU_TOTAL_QUESTIONS = 25;
+export const TIU_TOTAL_QUESTIONS = 30;
 export const TIU_DURATION_SECONDS = 7 * 60; // 7 Menit
 
 export const TIU_QUESTIONS: TiuQuestion[] = Array.from({ length: TIU_TOTAL_QUESTIONS }, (_, i) => {

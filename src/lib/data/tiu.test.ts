@@ -3,13 +3,14 @@ import { parseSafeSvg } from '$lib/utils/svgSanitizer';
 import { TIU_EXAMPLE_QUESTION, TIU_QUESTIONS, TIU_TOTAL_QUESTIONS } from './tiu';
 
 describe('TIU question bank integrity', () => {
-	it('contains 25 timed questions separate from the intro example question', () => {
+	it('contains 30 timed questions separate from the intro example question', () => {
+		expect(TIU_TOTAL_QUESTIONS).toBe(30);
 		expect(TIU_QUESTIONS).toHaveLength(TIU_TOTAL_QUESTIONS);
 		expect(TIU_EXAMPLE_QUESTION.isExample).toBe(true);
 		expect(TIU_QUESTIONS.every((q) => !q.isExample)).toBe(true);
 	});
 
-	it('renders valid SVG stimuli and options for all 25 questions and the example', () => {
+	it('renders valid SVG stimuli and options for all 30 questions and the example', () => {
 		for (const q of [TIU_EXAMPLE_QUESTION, ...TIU_QUESTIONS]) {
 			expect(q.stimuli).toHaveLength(4);
 			expect(q.options).toHaveLength(5);

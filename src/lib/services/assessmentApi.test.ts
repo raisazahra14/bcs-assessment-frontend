@@ -11,7 +11,7 @@ describe('assessmentApi backend-ready adapter', () => {
 		}
 
 		const tiu = await assessmentApi.getTiuPackage();
-		expect(tiu.items).toHaveLength(25);
+		expect(tiu.items).toHaveLength(30);
 		for (const item of tiu.items) {
 			expect('correctKey' in item).toBe(false);
 			expect(item.options).toHaveLength(5);

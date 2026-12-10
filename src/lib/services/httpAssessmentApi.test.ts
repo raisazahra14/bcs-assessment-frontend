@@ -89,8 +89,8 @@ describe('httpAssessmentApi', () => {
 			testId: 'tiu',
 			participantType: 'kandidat-karyawan',
 			username: 'dimas@email.com',
-			answeredCount: 25,
-			totalCount: 25,
+			answeredCount: 30,
+			totalCount: 30,
 			answers: { 0: 'A' },
 			completedAt: '2026-12-09T10:00:00.000Z'
 		});
