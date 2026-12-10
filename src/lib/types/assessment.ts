@@ -112,10 +112,16 @@ export interface CfitExampleDto {
 	answerHint: string;
 }
 
-export interface CfitPackageDto {
+export interface ServerTimerMeta {
+	serverNow?: string;
+	expiresAt?: string;
+}
+
+export interface CfitPackageDto extends ServerTimerMeta {
 	subtests: CfitSubtestConfig[];
 	examples: Record<number, CfitExampleDto>;
 	items: Record<string, CfitItemDto>;
+	subtestExpiresAt?: (string | null)[];
 }
 
 export interface TiuItemDto {
@@ -132,7 +138,7 @@ export interface TiuExampleDto extends TiuItemDto {
 	answerHint: string;
 }
 
-export interface TiuPackageDto {
+export interface TiuPackageDto extends ServerTimerMeta {
 	durationSeconds: number;
 	totalQuestions: number;
 	example: TiuExampleDto;
@@ -146,12 +152,12 @@ export interface TbcItemDto {
 	options: { key: 'A' | 'B' | 'C' | 'D'; text: string }[];
 }
 
-export interface TbcPackageDto {
+export interface TbcPackageDto extends ServerTimerMeta {
 	durationSeconds: number;
 	items: TbcItemDto[];
 }
 
-export interface KraepelinBankDto {
+export interface KraepelinBankDto extends ServerTimerMeta {
 	columns: number[][];
 	rowsPerCol: number;
 	pairsPerCol: number;
@@ -165,16 +171,40 @@ export interface PapiPackageDto {
 	items: PapiQuestion[];
 }
 
+export interface CaptchaChallengeDto {
+	challengeId: string;
+	imageSvg?: string;
+	imageUrl?: string;
+	expiresAt?: string;
+	mode: 'server' | 'turnstile' | 'mock';
+}
+
+export interface ParticipantSessionDto {
+	username: string;
+	participantType: ParticipantType;
+	participantConfig: ParticipantConfig;
+	progress?: Partial<Record<TestId, TestProgressRecord>>;
+	submission?: SubmissionRecord | null;
+	serverNow?: string;
+}
+
 export interface LoginRequest {
 	username: string;
 	password: string;
 	participantTypeHint?: ParticipantType;
+	captchaToken?: string;
+	captchaChallengeId?: string;
 }
 
 export interface LoginResponse {
 	username: string;
 	participantType: ParticipantType;
 	token?: string;
+	participantConfig?: ParticipantConfig;
+	assignedTestIds?: TestId[];
+	progress?: Partial<Record<TestId, TestProgressRecord>>;
+	submission?: SubmissionRecord | null;
+	serverNow?: string;
 }
 
 export interface TestSubmissionPayload {

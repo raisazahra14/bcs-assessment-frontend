@@ -3,16 +3,15 @@
 	import TestHeader from '$lib/components/TestHeader.svelte';
 	import TestCompletionCard from '$lib/components/TestCompletionCard.svelte';
 	import VisualStimulus from '$lib/components/VisualStimulus.svelte';
-	import { TIU_DURATION_SECONDS, TIU_TOTAL_QUESTIONS } from '$lib/data/tiu';
 	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { assessment } from '$lib/stores/assessment.svelte';
 	import type { TiuPackageDto } from '$lib/types/assessment';
 	import {
 		attachBeforeUnloadGuard,
 		computeRemainingSeconds,
-		createDeadlineTimestamp,
 		hasOpenDialog,
 		readExamAutosave,
+		resolveAuthoritativeDeadline,
 		startWallClockTicker,
 		writeExamAutosave
 	} from '$lib/utils/exam';
@@ -29,9 +28,9 @@
 	let confirmFinishOpen = $state(false);
 	let endsAt: number | null = null;
 
-	const durationSeconds = $derived(pkg?.durationSeconds ?? TIU_DURATION_SECONDS);
+	const durationSeconds = $derived(pkg?.durationSeconds ?? 0);
 	const items = $derived(pkg?.items ?? []);
-	const totalQuestions = $derived(items.length || pkg?.totalQuestions || TIU_TOTAL_QUESTIONS);
+	const totalQuestions = $derived(items.length || pkg?.totalQuestions || 0);
 	const currentQ = $derived(items[activeIndex]);
 	const answeredCount = $derived(Object.keys(answers).length);
 
@@ -41,6 +40,7 @@
 		try {
 			const loaded = await assessmentApi.getTiuPackage();
 			pkg = loaded;
+			assessment.syncServerClock(loaded.serverNow);
 
 			const parsed = readExamAutosave<{
 				stage: Stage;
@@ -53,7 +53,7 @@
 				if (parsed.answers && typeof parsed.answers === 'object') {
 					answers = parsed.answers;
 				}
-				if (typeof parsed.activeIndex === 'number') {
+				if (typeof parsed.activeIndex === 'number' && loaded.items.length > 0) {
 					activeIndex = Math.min(loaded.items.length - 1, Math.max(0, parsed.activeIndex));
 				}
 				if (typeof parsed.endsAt === 'number' && Number.isFinite(parsed.endsAt)) {
@@ -64,10 +64,13 @@
 					return;
 				}
 				if (parsed.stage === 'running') {
-					if (endsAt === null) {
-						endsAt = createDeadlineTimestamp(loaded.durationSeconds);
-					}
-					if (computeRemainingSeconds(endsAt) <= 0) {
+					endsAt = resolveAuthoritativeDeadline({
+						expiresAt: loaded.expiresAt,
+						durationSeconds: loaded.durationSeconds,
+						clockOffsetMs: assessment.serverClockOffsetMs,
+						existingDeadline: endsAt
+					});
+					if (computeRemainingSeconds(endsAt, assessment.getAuthoritativeNow()) <= 0) {
 						finishTest();
 					} else {
 						stage = 'running';
@@ -96,7 +99,8 @@
 			() => endsAt,
 			() => {},
 			finishTest,
-			500
+			500,
+			() => assessment.getAuthoritativeNow()
 		);
 	});
 
@@ -145,10 +149,13 @@
 			stage = 'completed';
 			return;
 		}
-		if (endsAt === null) {
-			endsAt = createDeadlineTimestamp(durationSeconds);
-		}
-		if (computeRemainingSeconds(endsAt) <= 0) {
+		endsAt = resolveAuthoritativeDeadline({
+			expiresAt: pkg?.expiresAt,
+			durationSeconds,
+			clockOffsetMs: assessment.serverClockOffsetMs,
+			existingDeadline: endsAt
+		});
+		if (computeRemainingSeconds(endsAt, assessment.getAuthoritativeNow()) <= 0) {
 			finishTest();
 			return;
 		}

@@ -3,7 +3,6 @@
 	import { fade } from 'svelte/transition';
 	import TestHeader from '$lib/components/TestHeader.svelte';
 	import TestCompletionCard from '$lib/components/TestCompletionCard.svelte';
-	import { PAPI_QUESTIONS } from '$lib/data/papi';
 	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { assessment } from '$lib/stores/assessment.svelte';
 	import type { PapiPackageDto } from '$lib/types/assessment';
@@ -28,7 +27,7 @@
 	let confirmFinishOpen = $state(false);
 	let drawerEl = $state<HTMLElement | null>(null);
 
-	const questions = $derived(pkg?.items ?? PAPI_QUESTIONS);
+	const questions = $derived(pkg?.items ?? []);
 	const currentQ = $derived(questions[currentIndex]);
 	const answeredCount = $derived(Object.keys(selectedAnswers).length);
 	const unansweredCount = $derived(questions.length - answeredCount);
@@ -152,6 +151,7 @@
 	}
 
 	function chooseStatement(choice: 'A' | 'B') {
+		if (!currentQ) return;
 		selectedAnswers = { ...selectedAnswers, [currentQ.num]: choice };
 		persistAutosave();
 		assessment.setTestProgress('papi', {
@@ -293,7 +293,7 @@
 				</div>
 			</div>
 		</main>
-	{:else if stage === 'running'}
+	{:else if stage === 'running' && currentQ}
 		<TestHeader
 			title="Personality"
 			subtitle="Pertanyaan {currentQ.num} dari {questions.length}"

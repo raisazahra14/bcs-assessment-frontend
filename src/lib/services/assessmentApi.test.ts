@@ -51,6 +51,23 @@ describe('assessmentApi backend-ready adapter', () => {
 			password: 'secret-invite-pass'
 		});
 		expect(customOk.username).toBe('custom.user@email.com');
+		expect(customOk.participantConfig?.tests.length).toBeGreaterThan(0);
+	});
+
+	it('issues server-style mock captcha challenges and rejects invalid captcha tokens', async () => {
+		const challenge = await assessmentApi.getCaptchaChallenge();
+		expect(challenge.challengeId).toBeTruthy();
+		expect(challenge.imageSvg).toContain('<svg');
+		expect(challenge.mode).toBe('mock');
+
+		await expect(
+			assessmentApi.login({
+				username: 'dimas.wijaya@email.com',
+				password: 'bcs-assessment-2026',
+				captchaChallengeId: challenge.challengeId,
+				captchaToken: '000000'
+			})
+		).rejects.toThrow('Kode Captcha tidak sesuai.');
 	});
 
 	it('generates receipt records using dynamic year on finalizeAssessment', async () => {

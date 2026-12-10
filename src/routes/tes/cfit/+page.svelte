@@ -4,7 +4,6 @@
 	import TestHeader from '$lib/components/TestHeader.svelte';
 	import TestCompletionCard from '$lib/components/TestCompletionCard.svelte';
 	import VisualStimulus from '$lib/components/VisualStimulus.svelte';
-	import { CFIT_SUBTESTS } from '$lib/data/cfit';
 	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { assessment } from '$lib/stores/assessment.svelte';
 	import type { CfitPackageDto } from '$lib/types/assessment';
@@ -12,9 +11,9 @@
 		attachBeforeUnloadGuard,
 		attachDialogFocusTrap,
 		computeRemainingSeconds,
-		createDeadlineTimestamp,
 		hasOpenDialog,
 		readExamAutosave,
+		resolveAuthoritativeDeadline,
 		startWallClockTicker,
 		writeExamAutosave
 	} from '$lib/utils/exam';
@@ -29,26 +28,25 @@
 	let activeSubtest = $state(0);
 	let activeQ = $state(0);
 	let answers = $state<Record<string, string[]>>({});
-	let lockedSubtests = $state<boolean[]>(Array.from({ length: CFIT_SUBTESTS.length }, () => false));
-	let subtestEndsAt = $state<(number | null)[]>(
-		Array.from({ length: CFIT_SUBTESTS.length }, () => null)
-	);
+	let lockedSubtests = $state<boolean[]>([]);
+	let subtestEndsAt = $state<(number | null)[]>([]);
 	let confirmFinishOpen = $state(false);
 	let showNextSubtestModal = $state(false);
 	let nextSubtestDialogEl = $state<HTMLElement | null>(null);
 
-	const subtests = $derived(pkg?.subtests ?? CFIT_SUBTESTS);
+	const subtests = $derived(pkg?.subtests ?? []);
 	const totalCfitItems = $derived(subtests.reduce((sum, s) => sum + s.totalQ, 0));
 	const currentSub = $derived(subtests[activeSubtest]);
 	const currentItem = $derived(pkg?.items[`${activeSubtest}-${activeQ}`]);
 	const ansKey = $derived(`${activeSubtest}-${activeQ}`);
 	const selectedArr = $derived(answers[ansKey] ?? []);
 
-	const subtestAnsweredCount = $derived(
-		Array.from({ length: currentSub.totalQ }, (_, i) => `${activeSubtest}-${i}`).filter(
+	const subtestAnsweredCount = $derived.by(() => {
+		if (!currentSub) return 0;
+		return Array.from({ length: currentSub.totalQ }, (_, i) => `${activeSubtest}-${i}`).filter(
 			(k) => (answers[k]?.length ?? 0) >= currentSub.multiPick
-		).length
-	);
+		).length;
+	});
 
 	const totalAnsweredCount = $derived.by(() => {
 		let total = 0;
@@ -63,6 +61,7 @@
 	});
 
 	const firstIncompleteQ = $derived.by(() => {
+		if (!currentSub) return null;
 		for (let i = 0; i < currentSub.totalQ; i++) {
 			if ((answers[`${activeSubtest}-${i}`]?.length ?? 0) < currentSub.multiPick) {
 				return i;
@@ -78,8 +77,18 @@
 		try {
 			const loaded = await assessmentApi.getCfitPackage();
 			pkg = loaded;
+			assessment.syncServerClock(loaded.serverNow);
 			lockedSubtests = Array.from({ length: loaded.subtests.length }, () => false);
-			subtestEndsAt = Array.from({ length: loaded.subtests.length }, () => null);
+			subtestEndsAt = Array.from({ length: loaded.subtests.length }, (_, i) => {
+				const serverExp = loaded.subtestExpiresAt?.[i];
+				return serverExp
+					? resolveAuthoritativeDeadline({
+							expiresAt: serverExp,
+							durationSeconds: loaded.subtests[i].durationSeconds,
+							clockOffsetMs: assessment.serverClockOffsetMs
+						})
+					: null;
+			});
 
 			const parsed = readExamAutosave<{
 				stage: Stage;
@@ -108,15 +117,25 @@
 						(n: unknown) => n === null || (typeof n === 'number' && Number.isFinite(n))
 					)
 				) {
-					subtestEndsAt = parsed.subtestEndsAt;
+					subtestEndsAt = parsed.subtestEndsAt.map((savedTs, i) => {
+						const serverExp = loaded.subtestExpiresAt?.[i];
+						if (serverExp) {
+							return resolveAuthoritativeDeadline({
+								expiresAt: serverExp,
+								durationSeconds: loaded.subtests[i].durationSeconds,
+								clockOffsetMs: assessment.serverClockOffsetMs
+							});
+						}
+						return savedTs;
+					});
 				}
-				if (typeof parsed.activeSubtest === 'number') {
+				if (typeof parsed.activeSubtest === 'number' && loaded.subtests.length > 0) {
 					activeSubtest = Math.min(loaded.subtests.length - 1, Math.max(0, parsed.activeSubtest));
 					for (let i = 0; i < activeSubtest; i++) {
 						lockedSubtests[i] = true;
 					}
 				}
-				if (typeof parsed.activeQ === 'number') {
+				if (typeof parsed.activeQ === 'number' && loaded.subtests[activeSubtest]) {
 					activeQ = Math.min(loaded.subtests[activeSubtest].totalQ - 1, Math.max(0, parsed.activeQ));
 				}
 				if (parsed.stage === 'completed' || assessment.isTestCompleted('cfit')) {
@@ -124,10 +143,11 @@
 					return;
 				}
 				if (parsed.stage === 'running') {
+					const now = assessment.getAuthoritativeNow();
 					while (
 						activeSubtest < loaded.subtests.length &&
 						subtestEndsAt[activeSubtest] !== null &&
-						subtestEndsAt[activeSubtest]! <= Date.now()
+						subtestEndsAt[activeSubtest]! <= now
 					) {
 						lockedSubtests[activeSubtest] = true;
 						if (activeSubtest < loaded.subtests.length - 1) {
@@ -169,7 +189,8 @@
 			() => deadline,
 			() => {},
 			handleSubtestTimeout,
-			500
+			500,
+			() => assessment.getAuthoritativeNow()
 		);
 	});
 
@@ -186,7 +207,7 @@
 	$effect(() => {
 		if (stage !== 'running') return;
 		function onKeyDown(e: KeyboardEvent) {
-			if (hasOpenDialog()) return;
+			if (hasOpenDialog() || !currentSub) return;
 			const upper = e.key.toUpperCase();
 			if (currentSub.optionKeys.includes(upper)) {
 				e.preventDefault();
@@ -204,10 +225,15 @@
 	});
 
 	function syncSubtestClock(subIdx: number): number {
-		if (subtestEndsAt[subIdx] === null) {
-			subtestEndsAt[subIdx] = createDeadlineTimestamp(subtests[subIdx].durationSeconds);
-		}
-		return computeRemainingSeconds(subtestEndsAt[subIdx]!);
+		const sub = subtests[subIdx];
+		if (!sub) return 0;
+		subtestEndsAt[subIdx] = resolveAuthoritativeDeadline({
+			expiresAt: pkg?.subtestExpiresAt?.[subIdx],
+			durationSeconds: sub.durationSeconds,
+			clockOffsetMs: assessment.serverClockOffsetMs,
+			existingDeadline: subtestEndsAt[subIdx]
+		});
+		return computeRemainingSeconds(subtestEndsAt[subIdx]!, assessment.getAuthoritativeNow());
 	}
 
 	function persistAutosave() {
@@ -270,6 +296,7 @@
 	}
 
 	function pickOption(pick: string) {
+		if (!currentSub) return;
 		const cur = answers[ansKey] ? [...answers[ansKey]] : [];
 		let updated: string[];
 		if (currentSub.multiPick === 2) {
@@ -294,6 +321,7 @@
 	}
 
 	function nextQuestion() {
+		if (!currentSub) return;
 		if (activeQ < currentSub.totalQ - 1) {
 			activeQ += 1;
 			persistAutosave();
@@ -490,7 +518,7 @@
 				</div>
 			</section>
 		</main>
-	{:else if stage === 'running'}
+	{:else if stage === 'running' && currentSub}
 		<TestHeader
 			title="Cognitive"
 			subtitle={currentSub.sidebarLabel}

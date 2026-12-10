@@ -2,16 +2,15 @@
 	import { onMount } from 'svelte';
 	import TestHeader from '$lib/components/TestHeader.svelte';
 	import TestCompletionCard from '$lib/components/TestCompletionCard.svelte';
-	import { TBC_DURATION_SECONDS, TBC_QUESTIONS } from '$lib/data/tbc';
 	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { assessment } from '$lib/stores/assessment.svelte';
 	import type { TbcPackageDto } from '$lib/types/assessment';
 	import {
 		attachBeforeUnloadGuard,
 		computeRemainingSeconds,
-		createDeadlineTimestamp,
 		hasOpenDialog,
 		readExamAutosave,
+		resolveAuthoritativeDeadline,
 		startWallClockTicker,
 		writeExamAutosave
 	} from '$lib/utils/exam';
@@ -28,8 +27,8 @@
 	let confirmFinishOpen = $state(false);
 	let endsAt: number | null = null;
 
-	const durationSeconds = $derived(pkg?.durationSeconds ?? TBC_DURATION_SECONDS);
-	const questions = $derived(pkg?.items ?? TBC_QUESTIONS);
+	const durationSeconds = $derived(pkg?.durationSeconds ?? 0);
+	const questions = $derived(pkg?.items ?? []);
 	const currentQ = $derived(questions[activeIndex]);
 	const answeredCount = $derived(Object.keys(answers).length);
 
@@ -39,6 +38,7 @@
 		try {
 			const loaded = await assessmentApi.getTbcPackage();
 			pkg = loaded;
+			assessment.syncServerClock(loaded.serverNow);
 
 			const parsed = readExamAutosave<{
 				stage: Stage;
@@ -51,7 +51,7 @@
 				if (parsed.answers && typeof parsed.answers === 'object') {
 					answers = parsed.answers;
 				}
-				if (typeof parsed.activeIndex === 'number') {
+				if (typeof parsed.activeIndex === 'number' && loaded.items.length > 0) {
 					activeIndex = Math.min(loaded.items.length - 1, Math.max(0, parsed.activeIndex));
 				}
 				if (typeof parsed.endsAt === 'number' && Number.isFinite(parsed.endsAt)) {
@@ -62,10 +62,13 @@
 					return;
 				}
 				if (parsed.stage === 'running') {
-					if (endsAt === null) {
-						endsAt = createDeadlineTimestamp(loaded.durationSeconds);
-					}
-					if (computeRemainingSeconds(endsAt) <= 0) {
+					endsAt = resolveAuthoritativeDeadline({
+						expiresAt: loaded.expiresAt,
+						durationSeconds: loaded.durationSeconds,
+						clockOffsetMs: assessment.serverClockOffsetMs,
+						existingDeadline: endsAt
+					});
+					if (computeRemainingSeconds(endsAt, assessment.getAuthoritativeNow()) <= 0) {
 						finishTest();
 					} else {
 						stage = 'running';
@@ -94,7 +97,8 @@
 			() => endsAt,
 			() => {},
 			finishTest,
-			500
+			500,
+			() => assessment.getAuthoritativeNow()
 		);
 	});
 
@@ -143,10 +147,13 @@
 			stage = 'completed';
 			return;
 		}
-		if (endsAt === null) {
-			endsAt = createDeadlineTimestamp(durationSeconds);
-		}
-		if (computeRemainingSeconds(endsAt) <= 0) {
+		endsAt = resolveAuthoritativeDeadline({
+			expiresAt: pkg?.expiresAt,
+			durationSeconds,
+			clockOffsetMs: assessment.serverClockOffsetMs,
+			existingDeadline: endsAt
+		});
+		if (computeRemainingSeconds(endsAt, assessment.getAuthoritativeNow()) <= 0) {
 			finishTest();
 			return;
 		}
@@ -160,6 +167,7 @@
 	}
 
 	function selectOption(optKey: 'A' | 'B' | 'C' | 'D') {
+		if (!currentQ) return;
 		answers = { ...answers, [currentQ.id]: optKey };
 		persistAutosave();
 		assessment.setTestProgress('tbc', {

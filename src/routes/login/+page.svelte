@@ -1,11 +1,32 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
-	import { DEMO_ACCOUNTS } from '$lib/data/participants';
+	import SafeSvg from '$lib/components/SafeSvg.svelte';
+	import { CAPTCHA_PROVIDER, ENABLE_DEV_HELPERS, TURNSTILE_SITE_KEY } from '$lib/config/env';
 	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { theme } from '$lib/theme.svelte';
 	import { assessment } from '$lib/stores/assessment.svelte';
-	import type { ParticipantType } from '$lib/types/assessment';
+	import type { CaptchaChallengeDto, ParticipantType } from '$lib/types/assessment';
+
+	interface DemoAccountOption {
+		type: ParticipantType;
+		label: string;
+		username: string;
+		password: string;
+	}
+
+	interface TurnstileApi {
+		render: (
+			container: HTMLElement,
+			options: {
+				sitekey: string;
+				callback: (token: string) => void;
+				'expired-callback'?: () => void;
+				'error-callback'?: () => void;
+			}
+		) => string;
+		reset: (widgetId?: string) => void;
+	}
 
 	const MAX_LOGIN_ATTEMPTS = 5;
 	const LOCKOUT_SECONDS = 30;
@@ -13,7 +34,9 @@
 	let username = $state('');
 	let password = $state('');
 	let captchaInput = $state('');
-	let captchaCode = $state('');
+	let captchaChallenge = $state<CaptchaChallengeDto | null>(null);
+	let captchaLoading = $state(false);
+	let demoAccounts = $state<DemoAccountOption[]>([]);
 	let selectedDemoType = $state<ParticipantType | undefined>(undefined);
 	let showPassword = $state(false);
 	let errorMsg = $state('');
@@ -21,35 +44,88 @@
 	let failedAttempts = $state(0);
 	let lockoutSecondsLeft = $state(0);
 	let lockoutTimer: ReturnType<typeof setInterval> | null = null;
+	let turnstileEl = $state<HTMLElement | null>(null);
+	let turnstileWidgetId = $state<string | null>(null);
 
-	const captchaGlyphs = $derived(
-		captchaCode.split('').map((ch, idx) => ({
-			ch,
-			x: 34 + idx * 30,
-			y: 38 + ((idx % 2 === 0 ? -3 : 4) + (Number(ch) % 3) - 1),
-			rot: ((Number(ch) + idx * 3) % 19) - 9
-		}))
-	);
-
-	function generateCaptcha(): string {
-		if (
-			typeof globalThis.crypto !== 'undefined' &&
-			typeof globalThis.crypto.getRandomValues === 'function'
-		) {
-			const arr = new Uint32Array(1);
-			globalThis.crypto.getRandomValues(arr);
-			return String(100000 + (arr[0] % 900000));
-		}
-		return String(Math.floor(100000 + Math.random() * 900000));
+	function getTurnstile(): TurnstileApi | undefined {
+		return (globalThis as unknown as { turnstile?: TurnstileApi }).turnstile;
 	}
 
-	function refreshCaptcha() {
-		captchaCode = generateCaptcha();
+	async function mountTurnstileWidget() {
+		if (!TURNSTILE_SITE_KEY || typeof document === 'undefined') return;
+		if (!getTurnstile()) {
+			await new Promise<void>((resolve, reject) => {
+				const existing = document.querySelector<HTMLScriptElement>(
+					'script[data-bcs-turnstile="true"]'
+				);
+				if (existing) {
+					existing.addEventListener('load', () => resolve(), { once: true });
+					existing.addEventListener('error', () => reject(new Error('Gagal memuat Turnstile')), {
+						once: true
+					});
+					return;
+				}
+				const script = document.createElement('script');
+				script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+				script.async = true;
+				script.defer = true;
+				script.dataset.bcsTurnstile = 'true';
+				script.onload = () => resolve();
+				script.onerror = () => reject(new Error('Gagal memuat Turnstile.'));
+				document.head.appendChild(script);
+			});
+		}
+
+		const api = getTurnstile();
+		if (!api || !turnstileEl) return;
+		if (turnstileWidgetId) {
+			api.reset(turnstileWidgetId);
+			return;
+		}
+		turnstileWidgetId = api.render(turnstileEl, {
+			sitekey: TURNSTILE_SITE_KEY,
+			callback: (token) => {
+				captchaInput = token;
+			},
+			'expired-callback': () => {
+				captchaInput = '';
+			},
+			'error-callback': () => {
+				captchaInput = '';
+			}
+		});
+	}
+
+	async function refreshCaptcha() {
 		captchaInput = '';
+		if (CAPTCHA_PROVIDER === 'turnstile' && TURNSTILE_SITE_KEY) {
+			captchaChallenge = { challengeId: 'turnstile', mode: 'turnstile' };
+			try {
+				await mountTurnstileWidget();
+			} catch (err) {
+				errorMsg = err instanceof Error ? err.message : 'Gagal memuat verifikasi Turnstile.';
+			}
+			return;
+		}
+
+		captchaLoading = true;
+		try {
+			captchaChallenge = await assessmentApi.getCaptchaChallenge();
+		} catch (err) {
+			captchaChallenge = null;
+			errorMsg = err instanceof Error ? err.message : 'Gagal memuat tantangan captcha.';
+		} finally {
+			captchaLoading = false;
+		}
 	}
 
 	onMount(() => {
-		refreshCaptcha();
+		void refreshCaptcha();
+		if (__BCS_ENABLE_DEV_HELPERS__) {
+			void import('$lib/data/participants').then((mod) => {
+				demoAccounts = mod.DEMO_ACCOUNTS;
+			});
+		}
 	});
 
 	onDestroy(() => {
@@ -69,18 +145,17 @@
 					clearInterval(lockoutTimer);
 					lockoutTimer = null;
 				}
-				refreshCaptcha();
+				void refreshCaptcha();
 			}
 		}, 1000);
 	}
 
 	function fillDemoCredentials(type: ParticipantType) {
-		if (lockoutSecondsLeft > 0) return;
-		const account = DEMO_ACCOUNTS.find((a) => a.type === type);
+		if (!ENABLE_DEV_HELPERS || lockoutSecondsLeft > 0) return;
+		const account = demoAccounts.find((a) => a.type === type);
 		if (!account) return;
 		username = account.username;
 		password = account.password;
-		captchaInput = captchaCode;
 		selectedDemoType = account.type;
 		errorMsg = '';
 	}
@@ -94,7 +169,7 @@
 			const sisa = MAX_LOGIN_ATTEMPTS - failedAttempts;
 			errorMsg = `${message} (Sisa percobaan: ${sisa}x)`;
 		}
-		refreshCaptcha();
+		void refreshCaptcha();
 	}
 
 	async function handleSubmit(e: Event) {
@@ -107,8 +182,8 @@
 			return;
 		}
 
-		if (!captchaCode || captchaInput.trim() !== captchaCode) {
-			recordFailure('Kode Captcha tidak sesuai.');
+		if (!captchaInput.trim()) {
+			errorMsg = 'Silakan selesaikan verifikasi captcha terlebih dahulu.';
 			return;
 		}
 
@@ -117,11 +192,12 @@
 			const res = await assessmentApi.login({
 				username,
 				password,
-				participantTypeHint: selectedDemoType
+				participantTypeHint: ENABLE_DEV_HELPERS ? selectedDemoType : undefined,
+				captchaToken: captchaInput.trim(),
+				captchaChallengeId: captchaChallenge?.challengeId
 			});
 			failedAttempts = 0;
-			assessment.agreeGuidelines();
-			assessment.login(res.username, res.participantType);
+			assessment.hydrateFromLogin(res);
 			goto('/', { replaceState: true });
 		} catch (err) {
 			recordFailure(err instanceof Error ? err.message : 'Gagal memverifikasi akun.');
@@ -230,49 +306,47 @@
 				<span class="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
 					Verifikasi Captcha
 				</span>
-				<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-					<div class="relative h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center select-none overflow-hidden">
-						{#if captchaCode}
-							<svg class="w-full h-full pr-7 pointer-events-none" viewBox="0 0 240 64" fill="none" role="img" aria-label="Gambar kode captcha">
-								<path d="M0 36C48 18 96 54 144 30C182 12 212 44 240 28" stroke="#6366f1" stroke-opacity="0.45" stroke-width="2" />
-								<path d="M8 20C64 46 132 10 228 42" stroke="#a855f7" stroke-opacity="0.35" stroke-width="1.5" stroke-dasharray="4 3" />
-								<circle cx="38" cy="18" r="2.5" fill="#a855f7" fill-opacity="0.5" />
-								<circle cx="195" cy="48" r="3" fill="#6366f1" fill-opacity="0.5" />
-								{#each captchaGlyphs as glyph}
-									<text
-										x={glyph.x}
-										y={glyph.y}
-										fill="currentColor"
-										class="text-indigo-600 dark:text-indigo-400"
-										font-family="monospace"
-										font-weight="900"
-										font-size="24"
-										text-anchor="middle"
-										transform="rotate({glyph.rot} {glyph.x} {glyph.y})"
-									>{glyph.ch}</text>
-								{/each}
-							</svg>
-						{/if}
-						<button
-							type="button"
-							onclick={refreshCaptcha}
-							aria-label="Muat ulang captcha"
-							title="Muat ulang captcha"
-							class="absolute right-2 top-1/2 -translate-y-1/2 z-10 p-1 rounded-lg text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-300 cursor-pointer"
-						>
-							<span class="material-symbols-outlined text-lg block">refresh</span>
-						</button>
+				{#if CAPTCHA_PROVIDER === 'turnstile' && TURNSTILE_SITE_KEY}
+					<div class="rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 p-3 flex items-center justify-center min-h-[72px]">
+						<div bind:this={turnstileEl}></div>
 					</div>
+				{:else}
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+						<div class="relative h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center select-none overflow-hidden pr-7">
+							{#if captchaLoading}
+								<span class="material-symbols-outlined text-lg animate-spin text-indigo-500">progress_activity</span>
+							{:else if captchaChallenge?.imageSvg}
+								<div class="w-full h-full flex items-center justify-center pointer-events-none">
+									<SafeSvg svg={captchaChallenge.imageSvg} />
+								</div>
+							{:else if captchaChallenge?.imageUrl}
+								<img
+									src={captchaChallenge.imageUrl}
+									alt="Gambar kode captcha"
+									class="w-full h-full object-contain pointer-events-none"
+								/>
+							{/if}
+							<button
+								type="button"
+								onclick={() => void refreshCaptcha()}
+								aria-label="Muat ulang captcha"
+								title="Muat ulang captcha"
+								class="absolute right-2 top-1/2 -translate-y-1/2 z-10 p-1 rounded-lg text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-300 cursor-pointer"
+							>
+								<span class="material-symbols-outlined text-lg block">refresh</span>
+							</button>
+						</div>
 
-					<input
-						type="text"
-						bind:value={captchaInput}
-						required
-						placeholder="Ketik 6 digit"
-						aria-label="Captcha"
-						class="w-full h-12 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 focus:border-indigo-500 rounded-2xl px-4 text-center font-mono text-sm font-bold text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-					/>
-				</div>
+						<input
+							type="text"
+							bind:value={captchaInput}
+							required
+							placeholder="Ketik 6 digit"
+							aria-label="Captcha"
+							class="w-full h-12 bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 focus:border-indigo-500 rounded-2xl px-4 text-center font-mono text-sm font-bold text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+						/>
+					</div>
+				{/if}
 			</div>
 
 			<!-- Action Buttons -->
@@ -304,29 +378,31 @@
 			</div>
 		</form>
 
-		<!-- Demo Credential Helper -->
-		<div class="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
-			<div class="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-800/50 space-y-2.5">
-				<div class="flex items-start gap-2.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
-					<span class="material-symbols-outlined text-indigo-500 dark:text-indigo-400 text-base mt-0.5 shrink-0">info</span>
-					<div>
-						<p class="font-bold text-slate-800 dark:text-slate-100">Mode Simulasi Frontend (1 Akun = 1 Peserta)</p>
-						<p class="mt-0.5">Pilih salah satu akun personal berikut atau ketik email undangan secara manual.</p>
+		<!-- Demo Credential Helper (Dev + Mock Only) -->
+		{#if ENABLE_DEV_HELPERS && demoAccounts.length > 0}
+			<div class="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+				<div class="p-3.5 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-800/50 space-y-2.5">
+					<div class="flex items-start gap-2.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+						<span class="material-symbols-outlined text-indigo-500 dark:text-indigo-400 text-base mt-0.5 shrink-0">info</span>
+						<div>
+							<p class="font-bold text-slate-800 dark:text-slate-100">Mode Simulasi Frontend (1 Akun = 1 Peserta)</p>
+							<p class="mt-0.5">Pilih salah satu akun personal berikut lalu ketik kode captcha di atas.</p>
+						</div>
+					</div>
+					<div class="flex flex-wrap items-center gap-1.5 pl-6">
+						{#each demoAccounts as acc}
+							{@const isSelected = selectedDemoType === acc.type}
+							<button
+								type="button"
+								onclick={() => fillDemoCredentials(acc.type)}
+								class="px-2.5 py-1.5 rounded-xl text-[10px] font-bold transition-all cursor-pointer border {isSelected ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs' : 'bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700/60 hover:bg-indigo-600 hover:text-white hover:border-indigo-600'}"
+							>
+								{acc.label}
+							</button>
+						{/each}
 					</div>
 				</div>
-				<div class="flex flex-wrap items-center gap-1.5 pl-6">
-					{#each DEMO_ACCOUNTS as acc}
-						{@const isSelected = selectedDemoType === acc.type}
-						<button
-							type="button"
-							onclick={() => fillDemoCredentials(acc.type)}
-							class="px-2.5 py-1.5 rounded-xl text-[10px] font-bold transition-all cursor-pointer border {isSelected ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs' : 'bg-white dark:bg-slate-800 text-indigo-700 dark:text-indigo-300 border-indigo-200 dark:border-indigo-700/60 hover:bg-indigo-600 hover:text-white hover:border-indigo-600'}"
-						>
-							{acc.label}
-						</button>
-					{/each}
-				</div>
 			</div>
-		</div>
+		{/if}
 	</div>
 </div>

@@ -1,13 +1,16 @@
 import { browser } from '$app/environment';
+import { ALL_TEST_CATALOG, resolveTestModules } from '$lib/config/testCatalog';
 import {
-	ALL_TEST_CATALOG,
-	PARTICIPANT_CONFIGS,
-	resolveParticipantTypeByAccount
-} from '$lib/data/participants';
-import { clearAllExamAutosaves, getScopedAutosaveKey } from '$lib/utils/exam';
+	clearAllExamAutosaves,
+	computeClockOffsetMs,
+	getScopedAutosaveKey,
+	getSyncedNow
+} from '$lib/utils/exam';
 import type {
+	LoginResponse,
 	ParticipantConfig,
 	ParticipantProfileField,
+	ParticipantSessionDto,
 	ParticipantType,
 	SubmissionRecord,
 	TestId,
@@ -17,11 +20,22 @@ import type {
 const STORAGE_KEY = 'bcs_assessment_v2';
 const SESSION_KEY = 'bcs_assessment_session_v1';
 
+const EMPTY_PARTICIPANT_CONFIG: ParticipantConfig = {
+	type: 'kandidat-magang',
+	label: 'Peserta Asesmen',
+	shortLabel: 'Peserta',
+	code: '-',
+	roleDescription: 'Sesi Asesmen PT Buana Centra Swakarsa',
+	fields: [],
+	tests: []
+};
+
 interface SessionState {
 	isLoggedIn: boolean;
 	username: string;
 	hasAgreedGuidelines: boolean;
 	participantType?: ParticipantType;
+	sessionConfig?: ParticipantConfig | null;
 }
 
 interface PersistedState {
@@ -48,11 +62,29 @@ function createInitialPersistedState(): PersistedState {
 	};
 }
 
+function isValidParticipantType(val: unknown): val is ParticipantType {
+	return val === 'karyawan' || val === 'kandidat-karyawan' || val === 'kandidat-magang';
+}
+
+function isValidParticipantConfig(val: unknown): val is ParticipantConfig {
+	if (!val || typeof val !== 'object') return false;
+	const cfg = val as Partial<ParticipantConfig>;
+	return (
+		isValidParticipantType(cfg.type) &&
+		typeof cfg.label === 'string' &&
+		Array.isArray(cfg.fields) &&
+		Array.isArray(cfg.tests)
+	);
+}
+
 class AssessmentStore {
 	isLoggedIn = $state(false);
 	username = $state('');
 	hasAgreedGuidelines = $state(false);
 	participantType = $state<ParticipantType>('kandidat-magang');
+	sessionConfig = $state<ParticipantConfig | null>(null);
+	sessionHydrated = $state(false);
+	serverClockOffsetMs = $state(0);
 	profileOverrides = $state<Record<ParticipantType, Record<string, string>>>({
 		karyawan: {},
 		'kandidat-karyawan': {},
@@ -73,11 +105,7 @@ class AssessmentStore {
 				const raw = localStorage.getItem(STORAGE_KEY);
 				if (raw) {
 					const parsed = JSON.parse(raw) as Partial<PersistedState>;
-					if (
-						parsed.participantType === 'karyawan' ||
-						parsed.participantType === 'kandidat-karyawan' ||
-						parsed.participantType === 'kandidat-magang'
-					) {
+					if (isValidParticipantType(parsed.participantType)) {
 						this.participantType = parsed.participantType;
 					}
 					if (parsed.profileOverrides) {
@@ -115,12 +143,12 @@ class AssessmentStore {
 					if (typeof parsedSession.hasAgreedGuidelines === 'boolean') {
 						this.hasAgreedGuidelines = parsedSession.hasAgreedGuidelines;
 					}
-					if (
-						parsedSession.participantType === 'karyawan' ||
-						parsedSession.participantType === 'kandidat-karyawan' ||
-						parsedSession.participantType === 'kandidat-magang'
-					) {
+					if (isValidParticipantType(parsedSession.participantType)) {
 						this.participantType = parsedSession.participantType;
+					}
+					if (isValidParticipantConfig(parsedSession.sessionConfig)) {
+						this.sessionConfig = parsedSession.sessionConfig;
+						this.sessionHydrated = true;
 					}
 				}
 			} catch {
@@ -136,7 +164,8 @@ class AssessmentStore {
 				isLoggedIn: this.isLoggedIn,
 				username: this.username,
 				hasAgreedGuidelines: this.hasAgreedGuidelines,
-				participantType: this.participantType
+				participantType: this.participantType,
+				sessionConfig: this.sessionConfig
 			};
 			sessionStorage.setItem(SESSION_KEY, JSON.stringify(sessionPayload));
 		} catch {
@@ -164,8 +193,90 @@ class AssessmentStore {
 		this.persistLocal();
 	}
 
+	private mergeRemoteProgress(
+		type: ParticipantType,
+		remoteProgress?: Partial<Record<TestId, TestProgressRecord>>,
+		remoteSubmission?: SubmissionRecord | null
+	) {
+		if (remoteProgress) {
+			this.progressByParticipant = {
+				...this.progressByParticipant,
+				[type]: {
+					...(this.progressByParticipant[type] ?? {}),
+					...remoteProgress
+				}
+			};
+		}
+		if (remoteSubmission) {
+			this.submittedByParticipant = {
+				...this.submittedByParticipant,
+				[type]: remoteSubmission
+			};
+		}
+	}
+
+	syncServerClock(serverNowIso?: string | null) {
+		const offset = computeClockOffsetMs(serverNowIso);
+		if (offset !== null) {
+			this.serverClockOffsetMs = offset;
+		}
+	}
+
+	getAuthoritativeNow(): number {
+		return getSyncedNow(this.serverClockOffsetMs);
+	}
+
+	hydrateSession(session: ParticipantSessionDto) {
+		this.isLoggedIn = true;
+		this.hasAgreedGuidelines = true;
+		this.username = session.username;
+		this.participantType = session.participantType;
+		this.sessionConfig = session.participantConfig;
+		this.sessionHydrated = true;
+		this.syncServerClock(session.serverNow);
+		this.mergeRemoteProgress(session.participantType, session.progress, session.submission);
+		this.persist();
+	}
+
+	hydrateFromLogin(res: LoginResponse) {
+		this.isLoggedIn = true;
+		this.hasAgreedGuidelines = true;
+		this.username = res.username.trim();
+		this.participantType = res.participantType;
+		if (res.participantConfig) {
+			this.sessionConfig = res.participantConfig;
+		} else if (res.assignedTestIds && res.assignedTestIds.length > 0) {
+			this.sessionConfig = {
+				...EMPTY_PARTICIPANT_CONFIG,
+				type: res.participantType,
+				tests: resolveTestModules(res.assignedTestIds)
+			};
+		}
+		this.sessionHydrated = true;
+		this.syncServerClock(res.serverNow);
+		this.mergeRemoteProgress(res.participantType, res.progress, res.submission);
+		this.persist();
+	}
+
+	clearSession() {
+		this.isLoggedIn = false;
+		this.hasAgreedGuidelines = false;
+		this.username = '';
+		this.sessionConfig = null;
+		this.sessionHydrated = false;
+		this.serverClockOffsetMs = 0;
+		if (browser) {
+			try {
+				sessionStorage.removeItem(SESSION_KEY);
+			} catch {
+				// Ignore storage access errors
+			}
+		}
+		this.persistLocal();
+	}
+
 	get activeConfig(): ParticipantConfig {
-		return PARTICIPANT_CONFIGS[this.participantType];
+		return this.sessionConfig ?? EMPTY_PARTICIPANT_CONFIG;
 	}
 
 	get candidateName(): string {
@@ -191,11 +302,12 @@ class AssessmentStore {
 	getCandidateName(type: ParticipantType = this.participantType): string {
 		const fields = this.getProfileFields(type);
 		const nameField = fields.find((f) => f.label === 'Nama Lengkap');
-		return nameField?.value || 'Peserta BCS';
+		return nameField?.value || this.username || 'Peserta BCS';
 	}
 
 	getProfileFields(type: ParticipantType = this.participantType): ParticipantProfileField[] {
-		const base = PARTICIPANT_CONFIGS[type].fields;
+		const base =
+			this.sessionConfig && this.sessionConfig.type === type ? this.sessionConfig.fields : [];
 		const overrides = this.profileOverrides[type] ?? {};
 		return base.map((field) => ({
 			...field,
@@ -220,26 +332,11 @@ class AssessmentStore {
 		this.persist();
 	}
 
-	login(usernameInput: string, explicitType?: ParticipantType) {
-		this.isLoggedIn = true;
-		this.username = usernameInput.trim() || 'nadia.putri@kampus.ac.id';
-		this.participantType = explicitType ?? resolveParticipantTypeByAccount(this.username);
-		this.persist();
-	}
-
 	logout() {
-		this.isLoggedIn = false;
-		this.hasAgreedGuidelines = false;
-		this.username = '';
+		this.clearSession();
 		if (browser) {
-			try {
-				sessionStorage.removeItem(SESSION_KEY);
-			} catch {
-				// Ignore storage access errors
-			}
 			clearAllExamAutosaves();
 		}
-		this.persistLocal();
 	}
 
 	getAutosaveKey(testId: TestId): string {
@@ -247,7 +344,9 @@ class AssessmentStore {
 	}
 
 	isTestAssigned(testId: TestId, type: ParticipantType = this.participantType): boolean {
-		return PARTICIPANT_CONFIGS[type].tests.some((t) => t.id === testId);
+		const tests =
+			this.sessionConfig && this.sessionConfig.type === type ? this.sessionConfig.tests : [];
+		return tests.some((t) => t.id === testId);
 	}
 
 	validateProfile(type: ParticipantType = this.participantType): Record<string, string> {
@@ -340,7 +439,8 @@ class AssessmentStore {
 	}
 
 	getCompletedCount(type: ParticipantType = this.participantType): number {
-		const tests = PARTICIPANT_CONFIGS[type].tests;
+		const tests =
+			this.sessionConfig && this.sessionConfig.type === type ? this.sessionConfig.tests : [];
 		return tests.filter((t) => this.getTestProgress(t.id, type).status === 'completed').length;
 	}
 
@@ -350,8 +450,11 @@ class AssessmentStore {
 	): SubmissionRecord | null {
 		const existing = this.submittedByParticipant[type];
 		if (existing) return existing;
-		const config = PARTICIPANT_CONFIGS[type];
-		if (this.getCompletedCount(type) < config.tests.length) {
+		const config =
+			this.sessionConfig && this.sessionConfig.type === type
+				? this.sessionConfig
+				: this.activeConfig;
+		if (config.tests.length === 0 || this.getCompletedCount(type) < config.tests.length) {
 			return null;
 		}
 		const year = new Date().getFullYear();
@@ -385,6 +488,9 @@ class AssessmentStore {
 		this.isLoggedIn = false;
 		this.username = '';
 		this.hasAgreedGuidelines = false;
+		this.sessionConfig = null;
+		this.sessionHydrated = false;
+		this.serverClockOffsetMs = 0;
 		this.participantType = fresh.participantType;
 		this.profileOverrides = fresh.profileOverrides;
 		this.progressByParticipant = fresh.progressByParticipant;

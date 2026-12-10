@@ -2,19 +2,13 @@
 	import { onDestroy, onMount } from 'svelte';
 	import TestHeader from '$lib/components/TestHeader.svelte';
 	import TestCompletionCard from '$lib/components/TestCompletionCard.svelte';
-	import {
-		COLS_PER_SESSION,
-		KRAEPELIN_COLUMNS,
-		ROWS_PER_COL,
-		SECONDS_PER_COL,
-		TOTAL_COLS
-	} from '$lib/data/kraepelin';
 	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { assessment } from '$lib/stores/assessment.svelte';
 	import type { KraepelinBankDto } from '$lib/types/assessment';
 	import {
 		attachBeforeUnloadGuard,
 		hasOpenDialog,
+		parseIsoTimestamp,
 		readExamAutosave,
 		writeExamAutosave
 	} from '$lib/utils/exam';
@@ -29,11 +23,11 @@
 	let showNumpad = $state(true);
 	let confirmFinishOpen = $state(false);
 
-	const columns = $derived(bank?.columns ?? KRAEPELIN_COLUMNS);
-	const totalCols = $derived(bank?.totalCols ?? TOTAL_COLS);
-	const rowsPerCol = $derived(bank?.rowsPerCol ?? ROWS_PER_COL);
-	const secondsPerCol = $derived(bank?.secondsPerCol ?? SECONDS_PER_COL);
-	const colsPerSession = $derived(bank?.colsPerSession ?? COLS_PER_SESSION);
+	const columns = $derived(bank?.columns ?? []);
+	const totalCols = $derived(bank?.totalCols ?? 0);
+	const rowsPerCol = $derived(bank?.rowsPerCol ?? 0);
+	const secondsPerCol = $derived(bank?.secondsPerCol ?? 15);
+	const colsPerSession = $derived(bank?.colsPerSession ?? 3);
 
 	// Answer map: key = `${colIdx}-${rowIdx}`
 	let answers = $state<Record<string, string>>({});
@@ -41,16 +35,15 @@
 	// Sliding queue state (active column always positioned in center slot: Review - Aktif - Next)
 	let activeColIndex = $state(0);
 	let furthestColIndex = $state(0);
-	let activeRow = $state(ROWS_PER_COL - 2);
-	let colRemainingMs = $state<number[]>(
-		Array.from({ length: TOTAL_COLS }, () => SECONDS_PER_COL * 1000)
-	);
-	let lockedCols = $state<boolean[]>(Array.from({ length: TOTAL_COLS }, () => false));
+	let activeRow = $state(0);
+	let colRemainingMs = $state<number[]>([]);
+	let lockedCols = $state<boolean[]>([]);
 
 	// Non-reactive wall-clock tracking to avoid timer drift
 	let colStartedAt = 0;
-	let colBaseRemainingMs = SECONDS_PER_COL * 1000;
+	let colBaseRemainingMs = 0;
 	let activeColEndsAt: number | null = null;
+	let overallExpiresAt: number | null = null;
 	let inputGuardUntil = 0;
 
 	// Transient UX feedback cues
@@ -96,6 +89,8 @@
 		try {
 			const loaded = await assessmentApi.getKraepelinBank();
 			bank = loaded;
+			assessment.syncServerClock(loaded.serverNow);
+			overallExpiresAt = parseIsoTimestamp(loaded.expiresAt);
 
 			const parsed = readExamAutosave<{
 				stage: Stage;
@@ -159,7 +154,11 @@
 				}
 
 				if (parsed.stage === 'running') {
-					const now = Date.now();
+					const now = assessment.getAuthoritativeNow();
+					if (overallExpiresAt !== null && overallExpiresAt <= now) {
+						finishTest();
+						return;
+					}
 					while (activeColEndsAt !== null && activeColEndsAt <= now) {
 						const expiredAt = activeColEndsAt;
 						colRemainingMs[activeColIndex] = 0;
@@ -223,7 +222,12 @@
 	$effect(() => {
 		if (stage !== 'running') return;
 		const id = setInterval(() => {
-			if (Date.now() - colStartedAt >= colBaseRemainingMs) {
+			const now = assessment.getAuthoritativeNow();
+			if (overallExpiresAt !== null && now >= overallExpiresAt) {
+				finishTest();
+				return;
+			}
+			if (now - colStartedAt >= colBaseRemainingMs) {
 				handleColumnTimeout();
 			}
 		}, 100);
@@ -299,7 +303,10 @@
 	}
 
 	function snapshotCurrentColTime(): number {
-		const remaining = Math.max(0, colBaseRemainingMs - (Date.now() - colStartedAt));
+		const remaining = Math.max(
+			0,
+			colBaseRemainingMs - (assessment.getAuthoritativeNow() - colStartedAt)
+		);
 		colRemainingMs[activeColIndex] = remaining;
 		activeColEndsAt = null;
 		if (remaining <= 0) {
@@ -333,12 +340,12 @@
 		}
 		activeRow = options?.row ?? getResumeRow(targetIdx);
 		colBaseRemainingMs = colRemainingMs[targetIdx];
-		colStartedAt = Date.now();
+		colStartedAt = assessment.getAuthoritativeNow();
 		activeColEndsAt = colStartedAt + colBaseRemainingMs;
 		triggerArrivalPulse(targetIdx);
 
 		if (options?.isAutoTimeout) {
-			inputGuardUntil = Date.now() + 180;
+			inputGuardUntil = colStartedAt + 180;
 		}
 
 		assessment.setTestProgress('kraepelin', {
@@ -384,9 +391,14 @@
 		if (activeColIndex > furthestColIndex) {
 			furthestColIndex = activeColIndex;
 		}
+		const now = assessment.getAuthoritativeNow();
+		if (overallExpiresAt !== null && now >= overallExpiresAt) {
+			finishTest();
+			return;
+		}
 		activeRow = getResumeRow(activeColIndex);
 		colBaseRemainingMs = colRemainingMs[activeColIndex];
-		colStartedAt = Date.now();
+		colStartedAt = now;
 		activeColEndsAt = colStartedAt + colBaseRemainingMs;
 		stage = 'running';
 		assessment.setTestProgress('kraepelin', {
@@ -399,7 +411,7 @@
 
 	function submitDigit(digit: string) {
 		if (stage !== 'running') return;
-		if (Date.now() < inputGuardUntil) return;
+		if (assessment.getAuthoritativeNow() < inputGuardUntil) return;
 		if (lockedCols[activeColIndex]) return;
 
 		answers = { ...answers, [`${activeColIndex}-${activeRow}`]: digit };
@@ -420,7 +432,7 @@
 
 	function handleBackspace() {
 		if (stage !== 'running') return;
-		if (Date.now() < inputGuardUntil) return;
+		if (assessment.getAuthoritativeNow() < inputGuardUntil) return;
 		if (lockedCols[activeColIndex]) return;
 
 		if (answers[`${activeColIndex}-${activeRow}`] !== undefined && activeRow === 0) {
@@ -603,26 +615,28 @@
 						<text x="115" y="118" fill="currentColor" font-family="monospace" font-weight="700" font-size="18">8</text>
 						<text x="115" y="152" fill="currentColor" font-family="monospace" font-weight="700" font-size="18">3</text>
 						<text x="115" y="186" fill="currentColor" font-family="monospace" font-weight="700" font-size="18">7</text>
-						<rect x="140" y="87" width="24" height="20" rx="5" fill="rgba(99,102,241,0.18)" />
-						<text x="148" y="102" fill="#6366f1" font-family="monospace" font-weight="800" font-size="13">2</text>
-						<rect x="140" y="121" width="24" height="20" rx="5" fill="rgba(99,102,241,0.18)" />
-						<text x="148" y="136" fill="#6366f1" font-family="monospace" font-weight="800" font-size="13">1</text>
-						<rect x="140" y="155" width="24" height="20" rx="5" fill="rgba(99,102,241,0.18)" />
-						<text x="148" y="170" fill="#6366f1" font-family="monospace" font-weight="800" font-size="13">0</text>
+						<rect x="140" y="87" width="24" height="20" rx="5" fill="rgba(245,158,11,0.16)" stroke="rgba(217,119,6,0.45)" stroke-width="1" />
+						<text x="148" y="102" fill="#b45309" font-family="monospace" font-weight="800" font-size="13">2</text>
+						<rect x="140" y="121" width="24" height="20" rx="5" fill="rgba(245,158,11,0.16)" stroke="rgba(217,119,6,0.45)" stroke-width="1" />
+						<text x="148" y="136" fill="#b45309" font-family="monospace" font-weight="800" font-size="13">1</text>
+						<rect x="140" y="155" width="24" height="20" rx="5" fill="rgba(245,158,11,0.16)" stroke="rgba(217,119,6,0.45)" stroke-width="1" />
+						<text x="148" y="170" fill="#b45309" font-family="monospace" font-weight="800" font-size="13">0</text>
 
 						<!-- Col 2 active -->
-						<rect x="190" y="64" width="94" height="140" rx="12" fill="rgba(245,158,11,0.12)" stroke="#f59e0b" stroke-width="1.5" />
-						<text x="208" y="88" fill="currentColor" font-family="monospace" font-weight="700" font-size="18">5</text>
-						<text x="208" y="122" fill="currentColor" font-family="monospace" font-weight="700" font-size="18">9</text>
+						<rect x="190" y="64" width="94" height="140" rx="12" fill="rgba(99,102,241,0.06)" stroke="#6366f1" stroke-width="1.5" />
+						<rect x="199" y="69" width="28" height="60" rx="8" fill="rgba(244,63,94,0.10)" stroke="#fda4af" stroke-width="1.2" />
+						<text x="208" y="88" fill="#e11d48" font-family="monospace" font-weight="800" font-size="18">5</text>
+						<text x="208" y="122" fill="#e11d48" font-family="monospace" font-weight="800" font-size="18">9</text>
 						<text x="208" y="156" fill="currentColor" font-family="monospace" font-weight="700" font-size="18">2</text>
 						<text x="208" y="190" fill="currentColor" font-family="monospace" font-weight="700" font-size="18">6</text>
 
-						<rect x="236" y="92" width="28" height="22" rx="6" fill="#f59e0b" />
-						<text x="245" y="108" fill="#ffffff" font-family="monospace" font-weight="800" font-size="14">4</text>
-						<rect x="236" y="126" width="28" height="22" rx="6" fill="rgba(99,102,241,0.18)" stroke="#6366f1" stroke-width="1.5" />
-						<text x="245" y="142" fill="#6366f1" font-family="monospace" font-weight="800" font-size="14">1</text>
-						<rect x="236" y="160" width="28" height="22" rx="6" fill="rgba(99,102,241,0.18)" stroke="#6366f1" stroke-width="1.5" />
-						<text x="245" y="176" fill="#6366f1" font-family="monospace" font-weight="800" font-size="14">8</text>
+						<line x1="227" y1="99" x2="236" y2="99" stroke="#fb7185" stroke-width="2" />
+						<rect x="236" y="88" width="28" height="22" rx="6" fill="#ffffff" stroke="#f43f5e" stroke-width="2" />
+						<text x="245" y="104" fill="#e11d48" font-family="monospace" font-weight="800" font-size="14">4</text>
+						<rect x="236" y="126" width="28" height="22" rx="6" fill="rgba(245,158,11,0.16)" stroke="rgba(217,119,6,0.45)" stroke-width="1" />
+						<text x="245" y="142" fill="#b45309" font-family="monospace" font-weight="800" font-size="14">1</text>
+						<rect x="236" y="160" width="28" height="22" rx="6" fill="rgba(245,158,11,0.16)" stroke="rgba(217,119,6,0.45)" stroke-width="1" />
+						<text x="245" y="176" fill="#b45309" font-family="monospace" font-weight="800" font-size="14">8</text>
 					</svg>
 				</div>
 
@@ -848,58 +862,107 @@
 										{/if}
 									</div>
 
-									<div class="flex flex-col gap-0.5">
-										{#each col as digit, rIdx}
-											{@const isTarget = isCurrentCol && (rIdx === activeRow || rIdx === activeRow + 1)}
-											{@const ansVal = answers[`${colIdx}-${rIdx}`]}
-											{#if isCurrentCol && !isLocked}
-												<button
-													type="button"
-													data-kraepelin-cell="{colIdx}-{rIdx}"
-													onclick={() => handleSelectRow(colIdx, rIdx)}
-													class="w-full h-6 px-1 sm:px-2 flex items-center justify-center font-mono text-xs sm:text-sm md:text-base tabular-nums rounded-md cursor-pointer transition-colors {isTarget
-														? 'bg-indigo-600 text-white font-black'
-														: 'font-bold text-slate-800 dark:text-slate-200 hover:bg-indigo-100/70 dark:hover:bg-indigo-900/40'}"
-												>
-													<span>{digit}</span>
-													{#if ansVal !== undefined}
+									<div class="flex items-start justify-center gap-1.5 sm:gap-2.5 py-0.5">
+										<!-- Lajur Kiri: Angka Soal -->
+										<div class="kraepelin-digits">
+											{#each col as digit, rIdx (rIdx)}
+												{@const isTargetTop = isCurrentCol && !isLocked && rIdx === activeRow}
+												{@const isTargetBottom = isCurrentCol && !isLocked && rIdx === activeRow + 1}
+												{@const isTarget = isTargetTop || isTargetBottom}
+												{@const digitTone = isTarget
+													? `bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 font-black text-sm sm:text-base md:text-lg border-x border-rose-300 dark:border-rose-700/80 ${
+															isTargetTop ? 'rounded-t-lg border-t' : 'rounded-b-lg border-b'
+														}`
+													: 'font-bold text-slate-800 dark:text-slate-200 rounded-md text-xs sm:text-sm md:text-base'}
+												{#if isCurrentCol && !isLocked}
+													<button
+														type="button"
+														onclick={() => handleSelectRow(colIdx, rIdx)}
+														class="kraepelin-digit-row w-7 sm:w-9 flex items-center justify-center font-mono tabular-nums cursor-pointer transition-colors {digitTone} {!isTarget
+															? 'hover:bg-indigo-100/70 dark:hover:bg-indigo-900/40'
+															: ''}"
+													>
+														{digit}
+													</button>
+												{:else if isClickableReview}
+													<button
+														type="button"
+														onclick={() => handleReviewCol(colIdx, rIdx)}
+														class="kraepelin-digit-row w-7 sm:w-9 flex items-center justify-center font-mono tabular-nums cursor-pointer transition-colors {digitTone} hover:bg-amber-100/70 dark:hover:bg-amber-900/40"
+													>
+														{digit}
+													</button>
+												{:else}
+													<div
+														class="kraepelin-digit-row w-7 sm:w-9 flex items-center justify-center font-mono tabular-nums {digitTone}"
+													>
+														{digit}
+													</div>
+												{/if}
+											{/each}
+										</div>
+
+										<!-- Lajur Kanan: Kotak Jawaban di Antara Pasangan Angka -->
+										<div class="kraepelin-answers">
+											{#each col.slice(0, -1) as _, rIdx (rIdx)}
+												{@const isActivePair = isCurrentCol && !isLocked && rIdx === activeRow}
+												{@const ansVal = answers[`${colIdx}-${rIdx}`]}
+												<div class="kraepelin-answer-row relative flex items-center justify-center">
+													{#if isActivePair}
 														<span
-															class="ml-1 sm:ml-2 px-1 sm:px-1.5 py-0.5 leading-none rounded font-black text-[11px] sm:text-xs md:text-sm {isTarget
-																? 'bg-white/20 text-white'
-																: 'bg-amber-500/20 text-amber-700 dark:text-amber-300'}"
+															aria-hidden="true"
+															class="pointer-events-none absolute -left-1.5 sm:-left-2.5 top-1/2 -translate-y-1/2 w-1.5 sm:w-2.5 h-0.5 bg-rose-400 dark:bg-rose-500"
+														></span>
+													{/if}
+													{#if isCurrentCol && !isLocked}
+														<button
+															type="button"
+															data-kraepelin-cell="{colIdx}-{rIdx}"
+															aria-label="Jawaban penjumlahan {col[rIdx + 1]} tambah {col[rIdx]}"
+															aria-current={isActivePair ? 'step' : undefined}
+															onclick={() => handleSelectRow(colIdx, rIdx)}
+															class="w-7 h-5.5 sm:w-8 sm:h-6 flex items-center justify-center font-mono text-xs sm:text-sm tabular-nums rounded-md cursor-pointer transition-all {isActivePair
+																? 'border-2 border-rose-500 dark:border-rose-400 bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 font-black shadow-sm ring-2 ring-rose-500/20'
+																: ansVal !== undefined
+																	? 'border border-amber-300/90 dark:border-amber-700/70 bg-amber-500/15 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-black hover:border-amber-400'
+																	: 'border border-transparent hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-100/80 dark:hover:bg-slate-800/60'}"
 														>
-															{ansVal}
-														</span>
-													{/if}
-												</button>
-											{:else if isClickableReview}
-												<button
-													type="button"
-													onclick={() => handleReviewCol(colIdx, rIdx)}
-													class="w-full h-6 px-1 sm:px-2 flex items-center justify-center font-mono text-xs sm:text-sm md:text-base tabular-nums rounded-md cursor-pointer transition-colors font-bold text-slate-800 dark:text-slate-200 hover:bg-amber-100/70 dark:hover:bg-amber-900/40"
-												>
-													<span>{digit}</span>
-													{#if ansVal !== undefined}
-														<span class="ml-1 sm:ml-2 px-1 sm:px-1.5 py-0.5 leading-none rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 font-black text-[11px] sm:text-xs md:text-sm">
-															{ansVal}
-														</span>
-													{/if}
-												</button>
-											{:else}
-												<div
-													class="h-6 px-1 sm:px-2 flex items-center justify-center font-mono text-xs sm:text-sm md:text-base tabular-nums rounded-md {isTarget
-														? 'bg-indigo-600 text-white font-black'
-														: 'font-bold text-slate-800 dark:text-slate-200'}"
-												>
-													<span>{digit}</span>
-													{#if ansVal !== undefined}
-														<span class="ml-1 sm:ml-2 px-1 sm:px-1.5 py-0.5 leading-none rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 font-black text-[11px] sm:text-xs md:text-sm">
-															{ansVal}
-														</span>
+															{#if ansVal !== undefined}
+																{ansVal}
+															{:else if isActivePair}
+																<span
+																	aria-hidden="true"
+																	class="w-2.5 h-0.5 rounded-full bg-rose-400/90 dark:bg-rose-400 animate-pulse mt-2"
+																></span>
+															{/if}
+														</button>
+													{:else if isClickableReview}
+														<button
+															type="button"
+															aria-label="Tinjau jawaban penjumlahan {col[rIdx + 1]} tambah {col[rIdx]}"
+															onclick={() => handleReviewCol(colIdx, rIdx)}
+															class="w-7 h-5.5 sm:w-8 sm:h-6 flex items-center justify-center font-mono text-xs sm:text-sm tabular-nums rounded-md cursor-pointer transition-colors {ansVal !== undefined
+																? 'border border-amber-300/90 dark:border-amber-700/70 bg-amber-500/15 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-black hover:bg-amber-500/25'
+																: 'border border-transparent hover:border-amber-300/70 hover:bg-amber-100/70 dark:hover:bg-amber-900/40'}"
+														>
+															{#if ansVal !== undefined}
+																{ansVal}
+															{/if}
+														</button>
+													{:else}
+														<div
+															class="w-7 h-5.5 sm:w-8 sm:h-6 flex items-center justify-center font-mono text-xs sm:text-sm tabular-nums rounded-md {ansVal !== undefined
+																? 'border border-amber-300/90 dark:border-amber-700/70 bg-amber-500/15 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-black'
+																: ''}"
+														>
+															{#if ansVal !== undefined}
+																{ansVal}
+															{/if}
+														</div>
 													{/if}
 												</div>
-											{/if}
-										{/each}
+											{/each}
+										</div>
 									</div>
 								{/if}
 							</div>
@@ -994,12 +1057,14 @@
 	.kraepelin-viewport {
 		--visible-cols: 3;
 		--col-gap: 0.375rem;
+		--cell-h: 1.625rem;
 	}
 
 	@media (min-width: 640px) {
 		.kraepelin-viewport {
 			--visible-cols: 3;
 			--col-gap: 0.75rem;
+			--cell-h: 1.75rem;
 		}
 	}
 
@@ -1008,6 +1073,27 @@
 			--visible-cols: 3;
 			--col-gap: 1.25rem;
 		}
+	}
+
+	.kraepelin-digits {
+		display: flex;
+		flex-direction: column;
+	}
+
+	.kraepelin-digit-row {
+		box-sizing: border-box;
+		height: var(--cell-h);
+	}
+
+	.kraepelin-answers {
+		display: flex;
+		flex-direction: column;
+		padding-block: calc(var(--cell-h) / 2);
+	}
+
+	.kraepelin-answer-row {
+		box-sizing: border-box;
+		height: var(--cell-h);
 	}
 
 	.kraepelin-track {

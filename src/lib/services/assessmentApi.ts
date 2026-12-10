@@ -1,31 +1,15 @@
-import { CFIT_SUBTESTS, getCfitExample, getCfitPuzzle } from '$lib/data/cfit';
-import {
-	COLS_PER_SESSION,
-	KRAEPELIN_COLUMNS,
-	PAIRS_PER_COL,
-	ROWS_PER_COL,
-	SECONDS_PER_COL,
-	TOTAL_COLS,
-	TOTAL_TEST_SECONDS
-} from '$lib/data/kraepelin';
-import { PAPI_QUESTIONS } from '$lib/data/papi';
-import { DEMO_ACCOUNTS, resolveParticipantTypeByAccount } from '$lib/data/participants';
-import { TBC_DURATION_SECONDS, TBC_QUESTIONS } from '$lib/data/tbc';
-import {
-	TIU_DURATION_SECONDS,
-	TIU_EXAMPLE_QUESTION,
-	TIU_QUESTIONS,
-	TIU_TOTAL_QUESTIONS
-} from '$lib/data/tiu';
+import { API_BASE_URL } from '$lib/config/env';
+import { createHttpAssessmentApi, normalizeParticipantConfig } from '$lib/services/httpAssessmentApi';
+import { ApiError } from '$lib/services/httpClient';
 import type {
-	CfitExampleDto,
-	CfitItemDto,
+	CaptchaChallengeDto,
 	CfitPackageDto,
 	FinalizeAssessmentPayload,
 	KraepelinBankDto,
 	LoginRequest,
 	LoginResponse,
 	PapiPackageDto,
+	ParticipantSessionDto,
 	ParticipantType,
 	SubmissionRecord,
 	TbcPackageDto,
@@ -34,6 +18,8 @@ import type {
 } from '$lib/types/assessment';
 
 export interface AssessmentApiClient {
+	getCaptchaChallenge(): Promise<CaptchaChallengeDto>;
+	getSession(): Promise<ParticipantSessionDto | null>;
 	login(req: LoginRequest): Promise<LoginResponse>;
 	logout(): Promise<void>;
 	updateProfile(type: ParticipantType, profile: Record<string, string>): Promise<void>;
@@ -46,193 +32,74 @@ export interface AssessmentApiClient {
 	finalizeAssessment(payload: FinalizeAssessmentPayload): Promise<SubmissionRecord>;
 }
 
-const CFIT_EXAMPLE_NOTES: Record<number, string> = {
-	0: 'melanjutkan arah pola deret',
-	1: 'dua gambar berbeda pola',
-	2: 'mengikuti aturan baris dan kolom',
-	3: 'kondisi letak titik identik dengan acuan'
-};
+export { ApiError, createHttpAssessmentApi, normalizeParticipantConfig };
 
-function generateReceiptSuffix(): number {
-	if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.getRandomValues === 'function') {
-		const arr = new Uint32Array(1);
-		globalThis.crypto.getRandomValues(arr);
-		return 1000 + (arr[0] % 9000);
+const httpApi = createHttpAssessmentApi({ baseUrl: API_BASE_URL });
+
+let mockApiPromise: Promise<AssessmentApiClient> | null = null;
+
+function getMockApi(): Promise<AssessmentApiClient> {
+	if (!__BCS_USE_MOCK_API__) {
+		return Promise.reject(new Error('Mock API is disabled in production builds.'));
 	}
-	return Math.floor(1000 + Math.random() * 9000);
+	if (!mockApiPromise) {
+		mockApiPromise = import('./mockAssessmentApi').then((mod) => mod.mockAssessmentApi);
+	}
+	return mockApiPromise;
 }
 
 /**
- * Default mock implementation of `AssessmentApiClient`.
- * When connecting a real backend, swap or wrap this client with HTTP `fetch` calls
- * while keeping all DTO shapes and answer-key stripping intact.
+ * Active assessment API facade.
+ * Uses `mockAssessmentApi` only when `__BCS_USE_MOCK_API__` is enabled (eliminated in production builds);
+ * otherwise delegates to `httpAssessmentApi`.
  */
-export const mockAssessmentApi: AssessmentApiClient = {
+export const assessmentApi: AssessmentApiClient = {
+	async getCaptchaChallenge() {
+		if (__BCS_USE_MOCK_API__) return (await getMockApi()).getCaptchaChallenge();
+		return httpApi.getCaptchaChallenge();
+	},
+	async getSession() {
+		if (__BCS_USE_MOCK_API__) return (await getMockApi()).getSession();
+		return httpApi.getSession();
+	},
 	async login(req) {
-		const username = req.username.trim();
-		const password = req.password;
-
-		if (!username || !password.trim()) {
-			throw new Error('Username dan kata sandi wajib diisi.');
-		}
-
-		const matchedDemo = DEMO_ACCOUNTS.find(
-			(acc) => acc.username.toLowerCase() === username.toLowerCase()
-		);
-
-		if (matchedDemo) {
-			if (password !== matchedDemo.password) {
-				throw new Error('Kata sandi tidak sesuai dengan akun terdaftar.');
-			}
-			return {
-				username: matchedDemo.username,
-				participantType: matchedDemo.type
-			};
-		}
-
-		if (password.trim().length < 6) {
-			throw new Error('Kata sandi minimal 6 karakter.');
-		}
-
-		return {
-			username,
-			participantType: req.participantTypeHint ?? resolveParticipantTypeByAccount(username)
-		};
+		if (__BCS_USE_MOCK_API__) return (await getMockApi()).login(req);
+		return httpApi.login(req);
 	},
-
 	async logout() {
-		// No-op in client mock; backend adapter will revoke session/token here.
+		if (__BCS_USE_MOCK_API__) return (await getMockApi()).logout();
+		return httpApi.logout();
 	},
-
-	async updateProfile(_type, _profile) {
-		// No-op in client mock; persisted locally by AssessmentStore.
+	async updateProfile(type, profile) {
+		if (__BCS_USE_MOCK_API__) return (await getMockApi()).updateProfile(type, profile);
+		return httpApi.updateProfile(type, profile);
 	},
-
 	async getKraepelinBank() {
-		return {
-			columns: KRAEPELIN_COLUMNS.map((col) => [...col]),
-			rowsPerCol: ROWS_PER_COL,
-			pairsPerCol: PAIRS_PER_COL,
-			secondsPerCol: SECONDS_PER_COL,
-			colsPerSession: COLS_PER_SESSION,
-			totalCols: TOTAL_COLS,
-			totalTestSeconds: TOTAL_TEST_SECONDS
-		};
+		if (__BCS_USE_MOCK_API__) return (await getMockApi()).getKraepelinBank();
+		return httpApi.getKraepelinBank();
 	},
-
 	async getPapiPackage() {
-		return {
-			items: PAPI_QUESTIONS.map((q) => ({ ...q }))
-		};
+		if (__BCS_USE_MOCK_API__) return (await getMockApi()).getPapiPackage();
+		return httpApi.getPapiPackage();
 	},
-
 	async getCfitPackage() {
-		const examples: Record<number, CfitExampleDto> = {};
-		const items: Record<string, CfitItemDto> = {};
-
-		for (const sub of CFIT_SUBTESTS) {
-			const ex = getCfitExample(sub.id);
-			const note = CFIT_EXAMPLE_NOTES[sub.id];
-			examples[sub.id] = {
-				subtestId: sub.id,
-				stimulus: {
-					svg: ex.stimulusHtml,
-					alt: `${sub.guideTitle} contoh soal`
-				},
-				answerHint: note
-					? `Jawaban contoh: ${ex.correctKeys.join(' & ')} (${note})`
-					: `Jawaban contoh: ${ex.correctKeys.join(' & ')}`
-			};
-
-			for (let q = 0; q < sub.totalQ; q++) {
-				const puzzle = getCfitPuzzle(sub.id, q);
-				items[`${sub.id}-${q}`] = {
-					subtestId: sub.id,
-					questionIndex: q,
-					stimulus: {
-						svg: puzzle.stimulusHtml,
-						alt: `${sub.name} soal nomor ${q + 1}`
-					}
-				};
-			}
-		}
-
-		return {
-			subtests: CFIT_SUBTESTS.map((s) => ({ ...s, optionKeys: [...s.optionKeys] })),
-			examples,
-			items
-		};
+		if (__BCS_USE_MOCK_API__) return (await getMockApi()).getCfitPackage();
+		return httpApi.getCfitPackage();
 	},
-
 	async getTiuPackage() {
-		return {
-			durationSeconds: TIU_DURATION_SECONDS,
-			totalQuestions: TIU_TOTAL_QUESTIONS,
-			example: {
-				index: TIU_EXAMPLE_QUESTION.index,
-				isExample: true,
-				category: TIU_EXAMPLE_QUESTION.category,
-				prompt: TIU_EXAMPLE_QUESTION.prompt,
-				stimuli: TIU_EXAMPLE_QUESTION.stimuli.map((svg, idx) => ({
-					svg,
-					alt: `Contoh stimulus ${idx + 1}`
-				})),
-				questionIndex: TIU_EXAMPLE_QUESTION.questionIndex,
-				options: TIU_EXAMPLE_QUESTION.options.map((opt) => ({
-					key: opt.key,
-					media: { svg: opt.svg, alt: `Contoh pilihan ${opt.key}` }
-				})),
-				answerHint: 'Jawaban benar: C (3 lingkaran dikali dua menjadi 6 lingkaran)'
-			},
-			items: TIU_QUESTIONS.map((q) => ({
-				index: q.index,
-				isExample: q.isExample,
-				category: q.category,
-				prompt: q.prompt,
-				stimuli: q.stimuli.map((svg, idx) => ({
-					svg,
-					alt: `Soal ${q.index + 1} gambar ${idx + 1}`
-				})),
-				questionIndex: q.questionIndex,
-				options: q.options.map((opt) => ({
-					key: opt.key,
-					media: { svg: opt.svg, alt: `Soal ${q.index + 1} pilihan ${opt.key}` }
-				}))
-			}))
-		};
+		if (__BCS_USE_MOCK_API__) return (await getMockApi()).getTiuPackage();
+		return httpApi.getTiuPackage();
 	},
-
 	async getTbcPackage() {
-		return {
-			durationSeconds: TBC_DURATION_SECONDS,
-			items: TBC_QUESTIONS.map((q) => ({
-				id: q.id,
-				category: q.category,
-				question: q.question,
-				options: q.options.map((opt) => ({ ...opt }))
-			}))
-		};
+		if (__BCS_USE_MOCK_API__) return (await getMockApi()).getTbcPackage();
+		return httpApi.getTbcPackage();
 	},
-
-	async submitTestResult(_payload) {
-		return {
-			accepted: true,
-			receivedAt: new Date().toISOString()
-		};
+	async submitTestResult(payload) {
+		if (__BCS_USE_MOCK_API__) return (await getMockApi()).submitTestResult(payload);
+		return httpApi.submitTestResult(payload);
 	},
-
 	async finalizeAssessment(payload) {
-		const year = new Date().getFullYear();
-		const suffix = generateReceiptSuffix();
-		return {
-			receiptId: `BCS-ASM-${year}-${suffix}`,
-			submittedAt: new Date().toISOString(),
-			participantType: payload.participantType,
-			candidateName: payload.candidateName,
-			candidateCode: payload.candidateCode,
-			completedTests: [...payload.completedTests]
-		};
+		if (__BCS_USE_MOCK_API__) return (await getMockApi()).finalizeAssessment(payload);
+		return httpApi.finalizeAssessment(payload);
 	}
 };
-
-export const assessmentApi: AssessmentApiClient = mockAssessmentApi;

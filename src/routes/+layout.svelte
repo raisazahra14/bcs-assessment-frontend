@@ -7,19 +7,22 @@
 	import '@fontsource/plus-jakarta-sans/800.css';
 	import '@fontsource/source-code-pro/500.css';
 	import '@fontsource/source-code-pro/700.css';
+	import { onMount } from 'svelte';
 	import { browser } from '$app/environment';
 	import { page } from '$app/state';
 	import { goto } from '$app/navigation';
 	import { fade } from 'svelte/transition';
+	import { USE_MOCK_API } from '$lib/config/env';
+	import { VALID_TEST_IDS } from '$lib/config/testCatalog';
 	import { theme } from '$lib/theme.svelte';
 	import { assessment } from '$lib/stores/assessment.svelte';
 	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { attachDialogFocusTrap } from '$lib/utils/exam';
 	import type { TestId } from '$lib/types/assessment';
+	import type { LayoutProps } from './$types';
 
-	let { children } = $props();
+	let { children, data }: LayoutProps = $props();
 
-	const VALID_TEST_IDS: ReadonlySet<string> = new Set(['kraepelin', 'papi', 'cfit', 'tiu', 'tbc']);
 	const currentYear = new Date().getFullYear();
 
 	let showLogoutModal = $state(false);
@@ -43,6 +46,28 @@
 
 	$effect(() => {
 		if (!browser) return;
+		if (data.serverSession && !assessment.sessionHydrated) {
+			assessment.hydrateSession(data.serverSession);
+		}
+	});
+
+	onMount(async () => {
+		if (!USE_MOCK_API && !data.serverSession && !assessment.sessionHydrated) {
+			try {
+				const session = await assessmentApi.getSession();
+				if (session) {
+					assessment.hydrateSession(session);
+				} else if (assessment.isLoggedIn) {
+					assessment.clearSession();
+				}
+			} catch {
+				// Ignore transient network errors during initial session probe
+			}
+		}
+	});
+
+	$effect(() => {
+		if (!browser) return;
 		const path = page.url.pathname;
 
 		if (canAccessDashboard) {
@@ -56,7 +81,11 @@
 					return;
 				}
 				const slug = path.slice('/tes/'.length).split('/')[0];
-				if (VALID_TEST_IDS.has(slug) && !assessment.isTestAssigned(slug as TestId)) {
+				if (
+					assessment.sessionHydrated &&
+					VALID_TEST_IDS.has(slug as TestId) &&
+					!assessment.isTestAssigned(slug as TestId)
+				) {
 					goto('/', { replaceState: true });
 					return;
 				}

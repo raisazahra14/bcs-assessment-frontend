@@ -24,7 +24,9 @@ Dokumen ini menjadi kontrak teknis antara **Frontend (`bcs-assessment-frontend`)
 
 | Method Frontend | Endpoint Backend yang Disarankan | Deskripsi |
 | --- | --- | --- |
-| `login(req)` | `POST /api/auth/login` | Verifikasi `username`, `password`, captcha token (Turnstile/server challenge), mengembalikan `{ username, participantType, token }`, profil awal peserta, serta daftar modul tes yang di-assign. |
+| `getCaptchaChallenge()` | `GET /api/auth/captcha` | Mengembalikan `{ challengeId, imageSvg \| imageUrl, expiresAt, mode }` untuk verifikasi captcha sisi server. |
+| `getSession()` | `GET /api/auth/session` | Memvalidasi cookie sesi HTTP-only aktif; mengembalikan `ParticipantSessionDto` (`username`, `participantType`, `participantConfig`, `progress`, `submission`, `serverNow`) atau HTTP `401`. |
+| `login(req)` | `POST /api/auth/login` | Verifikasi `username`, `password`, `captchaToken`, dan `captchaChallengeId`, mengembalikan `{ username, participantType, participantConfig, progress, submission, serverNow }`. |
 | `logout()` | `POST /api/auth/logout` | Mencabut sesi/cookie HTTP-only aktif di server. |
 | `updateProfile(type, profile)` | `PATCH /api/participant/profile` | Menyimpan koreksi data diri peserta sebelum finalisasi. |
 | `getKraepelinBank()` | `GET /api/tests/kraepelin` | Mengirim konfigurasi grid angka `50 × 28` (`1..9`), `secondsPerCol`, dan batas waktu. |
@@ -66,10 +68,20 @@ Format `answers` per modul:
 
 ---
 
+## 3A. Kontrak Sinkronisasi Timer Otoritatif Server
+
+Paket tes (`getKraepelinBank`, `getCfitPackage`, `getTiuPackage`, `getTbcPackage`) dan endpoint sesi (`getSession`, `login`) mendukung field opsional berikut agar timer tetap otoritatif meskipun jam perangkat peserta diubah:
+
+- `serverNow?: string` (ISO-8601) — digunakan frontend untuk menghitung offset jam server (`serverNow - clientNow`).
+- `expiresAt?: string` (ISO-8601) — batas waktu absolut dari server; jika tersedia, selalu menimpa deadline lokal.
+- `subtestExpiresAt?: (string | null)[]` (khusus CFIT) — batas waktu absolut per subtes dari server.
+
+---
+
 ## 4. Checklist Transisi Frontend → Backend
 
-- [ ] Implementasikan `httpAssessmentApi: AssessmentApiClient` di `src/lib/services/assessmentApi.ts` menggunakan `fetch` + `credentials: 'include'` (cookie sesi HTTP-only) dan ekspor menggantikan `mockAssessmentApi`.
-- [ ] Pindahkan `correctKey` / `correctKeys`, norma scoring PAPI/Kraepelin/CFIT, serta validasi akun & daftar paket tes ke server.
-- [ ] Sinkronkan `endsAt` (deadline timer ujian) dari timestamp server (`serverNow` / `expiresAt`) agar timer tetap otoritatif meskipun jam perangkat peserta diubah.
-- [ ] Ganti captcha inline SVG di `/login` dengan validasi server-side atau Turnstile/reCAPTCHA.
-- [ ] Sembunyikan tombol `Reset Simulasi` di Dashboard dengan flag `import.meta.env.DEV` saat rilis produksi.
+- [x] Implementasikan `httpAssessmentApi: AssessmentApiClient` di [`src/lib/services/httpAssessmentApi.ts`](src/lib/services/httpAssessmentApi.ts) menggunakan `fetch` + `credentials: 'include'` (cookie sesi HTTP-only), dengan facade di [`src/lib/services/assessmentApi.ts`](src/lib/services/assessmentApi.ts) yang men-tree-shake mock data dari bundle produksi.
+- [x] Putuskan ketergantungan statis pada `PARTICIPANT_CONFIGS` dan bank soal lokal di UI (`/login`, `/tes/*`, `AssessmentStore`), sehingga profil, modul ter-assign, dan status progres sepenuhnya dinamis dari respons sesi/API.
+- [x] Sinkronkan `expiresAt` & `serverNow` (deadline timer ujian otoritatif) melalui utilitas [`src/lib/utils/exam.ts`](src/lib/utils/exam.ts).
+- [x] Ganti captcha inline SVG client-side di `/login` dengan alur verifikasi server-side (`GET /api/auth/captcha` + Turnstile opsional), tambahkan server-side route protection (`src/hooks.server.ts`), serta sembunyikan helper demo & tombol `Reset Simulasi` dengan guard `ENABLE_DEV_HELPERS`.
+- [ ] Pastikan backend produksi mengimplementasikan seluruh endpoint kontrak di atas dan menghapus file bank soal mock jika seluruh pengujian tidak lagi membutuhkannya.

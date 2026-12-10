@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { fade } from 'svelte/transition';
+	import { ENABLE_DEV_HELPERS } from '$lib/config/env';
 	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { assessment } from '$lib/stores/assessment.svelte';
 	import type { SubmissionRecord, TestId } from '$lib/types/assessment';
@@ -184,15 +185,17 @@
 			<p class="text-xs text-slate-500 dark:text-slate-400">Periksa data diri dan selesaikan seluruh modul asesmen yang ditetapkan untuk akun Anda.</p>
 		</div>
 
-		<button
-			type="button"
-			onclick={() => (showResetModal = true)}
-			title="Reset progres simulasi dan kembali ke halaman panduan"
-			class="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0"
-		>
-			<span class="material-symbols-outlined text-base">restart_alt</span>
-			<span>Reset Simulasi</span>
-		</button>
+		{#if ENABLE_DEV_HELPERS}
+			<button
+				type="button"
+				onclick={() => (showResetModal = true)}
+				title="Reset progres simulasi dan kembali ke halaman panduan"
+				class="px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs shrink-0"
+			>
+				<span class="material-symbols-outlined text-base">restart_alt</span>
+				<span>Reset Simulasi</span>
+			</button>
+		{/if}
 	</div>
 
 	<!-- STEP 1: DATA DIRI PESERTA -->
@@ -555,7 +558,7 @@
 {/if}
 
 <!-- RESET CONFIRMATION MODAL -->
-{#if showResetModal}
+{#if ENABLE_DEV_HELPERS && showResetModal}
 	<div
 		class="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[2px] flex items-center justify-center p-4"
 		transition:fade={{ duration: 150 }}

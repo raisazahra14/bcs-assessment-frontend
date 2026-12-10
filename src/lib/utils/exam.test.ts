@@ -2,11 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	attachBeforeUnloadGuard,
 	clearAllExamAutosaves,
+	computeClockOffsetMs,
 	computeRemainingSeconds,
 	createDeadlineTimestamp,
 	getScopedAutosaveKey,
+	getSyncedNow,
+	parseIsoTimestamp,
 	readExamAutosave,
 	removeExamAutosave,
+	resolveAuthoritativeDeadline,
 	startWallClockTicker,
 	writeExamAutosave
 } from './exam';
@@ -149,5 +153,73 @@ describe('exam utilities', () => {
 		expect(store.has('bcs_tiu_autosave:karyawan:a')).toBe(false);
 		expect(store.has('bcs_papi_autosave:kandidat-magang:b')).toBe(false);
 		expect(store.get('unrelated_key')).toBe('keep');
+	});
+
+	it('parses ISO timestamps, computes server clock offset, and resolves authoritative deadlines', () => {
+		const clientNow = 1_700_000_000_000;
+		const serverNowIso = new Date(clientNow + 120_000).toISOString();
+
+		expect(parseIsoTimestamp(serverNowIso)).toBe(clientNow + 120_000);
+		expect(parseIsoTimestamp('invalid-date')).toBeNull();
+		expect(parseIsoTimestamp(null)).toBeNull();
+
+		const offset = computeClockOffsetMs(serverNowIso, clientNow);
+		expect(offset).toBe(120_000);
+		expect(getSyncedNow(offset!, clientNow)).toBe(clientNow + 120_000);
+
+		const serverExpiresIso = new Date(clientNow + 420_000).toISOString();
+		expect(
+			resolveAuthoritativeDeadline({
+				expiresAt: serverExpiresIso,
+				durationSeconds: 600,
+				clockOffsetMs: offset!,
+				existingDeadline: clientNow + 999_999,
+				clientNow
+			})
+		).toBe(clientNow + 420_000);
+
+		expect(
+			resolveAuthoritativeDeadline({
+				expiresAt: null,
+				durationSeconds: 300,
+				clockOffsetMs: offset!,
+				existingDeadline: clientNow + 250_000,
+				clientNow
+			})
+		).toBe(clientNow + 250_000);
+
+		expect(
+			resolveAuthoritativeDeadline({
+				expiresAt: null,
+				durationSeconds: 300,
+				clockOffsetMs: offset!,
+				existingDeadline: null,
+				clientNow
+			})
+		).toBe(clientNow + 120_000 + 300_000);
+	});
+
+	it('supports custom synced clock in startWallClockTicker', () => {
+		const clientNow = 1_000_000;
+		vi.setSystemTime(clientNow);
+		const offsetMs = 5_000;
+		const deadline = clientNow + offsetMs + 2_000;
+		const onTick = vi.fn();
+		const onExpire = vi.fn();
+
+		const stop = startWallClockTicker(
+			() => deadline,
+			onTick,
+			onExpire,
+			500,
+			() => getSyncedNow(offsetMs)
+		);
+		expect(onTick).toHaveBeenCalledWith(2);
+		expect(onExpire).not.toHaveBeenCalled();
+
+		vi.advanceTimersByTime(2000);
+		expect(onTick).toHaveBeenLastCalledWith(0);
+		expect(onExpire).toHaveBeenCalledTimes(1);
+		stop();
 	});
 });

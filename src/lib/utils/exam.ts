@@ -38,10 +38,63 @@ export function writeExamAutosave<T extends Record<string, unknown>>(
 }
 
 /**
+ * Parses an ISO-8601 timestamp string into epoch milliseconds, returning `null` if invalid.
+ */
+export function parseIsoTimestamp(iso?: string | null): number | null {
+	if (!iso || typeof iso !== 'string') return null;
+	const ms = Date.parse(iso);
+	return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Computes `serverNow - clientNow` in milliseconds for clock-skew compensation.
+ */
+export function computeClockOffsetMs(
+	serverNowIso?: string | null,
+	clientNow = Date.now()
+): number | null {
+	const serverMs = parseIsoTimestamp(serverNowIso);
+	if (serverMs === null) return null;
+	return serverMs - clientNow;
+}
+
+/**
+ * Returns the current timestamp adjusted by the known server clock offset.
+ */
+export function getSyncedNow(clockOffsetMs = 0, clientNow = Date.now()): number {
+	return clientNow + clockOffsetMs;
+}
+
+/**
  * Computes an absolute wall-clock deadline (epoch ms) from a duration in seconds.
  */
 export function createDeadlineTimestamp(durationSeconds: number, now = Date.now()): number {
 	return now + Math.max(0, durationSeconds) * 1000;
+}
+
+/**
+ * Resolves the authoritative exam deadline in epoch ms.
+ * Server-issued `expiresAt` always takes precedence over local/client deadlines.
+ */
+export function resolveAuthoritativeDeadline(options: {
+	expiresAt?: string | null;
+	durationSeconds: number;
+	clockOffsetMs?: number;
+	existingDeadline?: number | null;
+	clientNow?: number;
+}): number {
+	const serverExpires = parseIsoTimestamp(options.expiresAt);
+	if (serverExpires !== null) {
+		return serverExpires;
+	}
+	if (
+		typeof options.existingDeadline === 'number' &&
+		Number.isFinite(options.existingDeadline)
+	) {
+		return options.existingDeadline;
+	}
+	const now = getSyncedNow(options.clockOffsetMs ?? 0, options.clientNow ?? Date.now());
+	return createDeadlineTimestamp(options.durationSeconds, now);
 }
 
 /**
@@ -59,7 +112,8 @@ export function startWallClockTicker(
 	getDeadline: () => number | null,
 	onTick: (remainingSeconds: number) => void,
 	onExpire: () => void,
-	intervalMs = 250
+	intervalMs = 250,
+	getNow: () => number = Date.now
 ): () => void {
 	let expired = false;
 
@@ -67,7 +121,7 @@ export function startWallClockTicker(
 		if (expired) return;
 		const deadline = getDeadline();
 		if (deadline === null) return;
-		const remaining = computeRemainingSeconds(deadline);
+		const remaining = computeRemainingSeconds(deadline, getNow());
 		onTick(remaining);
 		if (remaining <= 0) {
 			expired = true;
