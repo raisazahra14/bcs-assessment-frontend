@@ -27,7 +27,7 @@ Portal asesmen psikotes digital **PT Buana Centra Swakarsa (BCS)**
 
 - **Service Adapter:** Seluruh panggilan auth, pengambilan paket soal (tanpa kunci jawaban), dan pengiriman jawaban terpusat di [`src/lib/services/assessmentApi.ts`](./src/lib/services/assessmentApi.ts).
 - **Komponen Stimulus Fleksibel:** [`src/lib/components/VisualStimulus.svelte`](./src/lib/components/VisualStimulus.svelte) mendukung baik inline SVG tersanitasi (`SafeSvg`) maupun `imageUrl` dari server/CDN backend.
-- **Kontrak Integrasi Backend:** Lihat [`BACKEND_CONTRACT.md`](./BACKEND_CONTRACT.md) untuk daftar endpoint, skema DTO, format payload jawaban, dan checklist migrasi dari mock ke API produksi.
+- **Kontrak Integrasi Backend:** Daftar endpoint, skema DTO, format payload jawaban, dan standar integrasi backend didokumentasikan pada [GitHub Issues](https://github.com/raisazahra14/bcs-assessment-frontend/issues).
 - **Dokumentasi Penyelarasan Desain:** Lihat [`DESIGN_ALIGNMENT.md`](./DESIGN_ALIGNMENT.md).
 
 ## Menjalankan di VS Code
