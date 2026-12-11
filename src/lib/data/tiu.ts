@@ -1,11 +1,11 @@
-import type { TiuQuestion } from '$lib/types/assessment';
+import type { TiuItemDto, TiuQuestion } from '$lib/types/assessment';
 
 function svgBox(inner: string): string {
 	return `<svg viewBox="0 0 100 100" class="w-full h-24 text-slate-800 dark:text-slate-100" aria-hidden="true">${inner}</svg>`;
 }
 
 const QUESTION_MARK_SVG = svgBox(
-	`<text x="50" y="64" text-anchor="middle" fill="#6366f1" font-family="monospace" font-weight="800" font-size="44">?</text>`
+	`<text x="50" y="64" text-anchor="middle" fill="#f59e0b" font-family="monospace" font-weight="800" font-size="44">?</text>`
 );
 
 function buildRotationSet(index: number): TiuQuestion {
@@ -192,27 +192,45 @@ function buildMirrorShiftSet(index: number): TiuQuestion {
 	};
 }
 
-const DOT_EXAMPLE_SET: TiuQuestion = {
+const TIU5_EXAMPLE_SET: TiuQuestion = {
 	index: 0,
 	isExample: true,
-	category: 'Analogi Kuantitas',
-	prompt: 'Soal contoh: 2 persegi menjadi 4 persegi (dikali dua), maka 3 lingkaran menjadi?',
+	category: 'Analogi Ukuran & Bentuk',
+	prompt: 'Perhatikan perubahan dari gambar (1) ke (2), lalu terapkan pola yang sama dari gambar (3) ke (4).',
 	questionIndex: 3,
-	correctKey: 'C',
+	correctKey: 'B',
 	stimuli: [
-		svgBox('<rect x="26" y="42" width="14" height="14" fill="currentColor"/><rect x="60" y="42" width="14" height="14" fill="currentColor"/>'),
-		svgBox('<rect x="26" y="26" width="14" height="14" fill="currentColor"/><rect x="60" y="26" width="14" height="14" fill="currentColor"/><rect x="26" y="60" width="14" height="14" fill="currentColor"/><rect x="60" y="60" width="14" height="14" fill="currentColor"/>'),
-		svgBox('<circle cx="34" cy="36" r="6.5" fill="#6366f1"/><circle cx="66" cy="36" r="6.5" fill="#6366f1"/><circle cx="50" cy="66" r="6.5" fill="#6366f1"/>'),
+		svgBox('<circle cx="50" cy="50" r="30" fill="none" stroke="#6366f1" stroke-width="4"/>'),
+		svgBox('<circle cx="50" cy="50" r="18" fill="none" stroke="#6366f1" stroke-width="4"/>'),
+		svgBox('<rect x="22" y="22" width="56" height="56" rx="2" fill="none" stroke="#6366f1" stroke-width="4"/>'),
 		QUESTION_MARK_SVG
 	],
 	options: [
-		{ key: 'A', svg: svgBox('<circle cx="32" cy="32" r="6.5" fill="#6366f1"/><circle cx="68" cy="32" r="6.5" fill="#6366f1"/><circle cx="32" cy="68" r="6.5" fill="#6366f1"/><circle cx="68" cy="68" r="6.5" fill="#6366f1"/>') },
-		{ key: 'B', svg: svgBox('<circle cx="30" cy="30" r="6.5" fill="#6366f1"/><circle cx="70" cy="30" r="6.5" fill="#6366f1"/><circle cx="50" cy="50" r="6.5" fill="#6366f1"/><circle cx="30" cy="70" r="6.5" fill="#6366f1"/><circle cx="70" cy="70" r="6.5" fill="#6366f1"/>') },
-		{ key: 'C', svg: svgBox('<circle cx="50" cy="20" r="6.5" fill="#6366f1"/><circle cx="30" cy="36" r="6.5" fill="#6366f1"/><circle cx="70" cy="36" r="6.5" fill="#6366f1"/><circle cx="30" cy="64" r="6.5" fill="#6366f1"/><circle cx="70" cy="64" r="6.5" fill="#6366f1"/><circle cx="50" cy="80" r="6.5" fill="#6366f1"/>') },
-		{ key: 'D', svg: svgBox('<circle cx="50" cy="26" r="6.5" fill="#6366f1"/><circle cx="28" cy="50" r="6.5" fill="#6366f1"/><circle cx="72" cy="50" r="6.5" fill="#6366f1"/><circle cx="50" cy="74" r="6.5" fill="#6366f1"/>') },
-		{ key: 'E', svg: svgBox('<circle cx="30" cy="28" r="6.5" fill="#6366f1"/><circle cx="70" cy="28" r="6.5" fill="#6366f1"/><circle cx="30" cy="54" r="6.5" fill="#6366f1"/><circle cx="70" cy="54" r="6.5" fill="#6366f1"/><circle cx="50" cy="76" r="6.5" fill="#6366f1"/>') }
+		{
+			key: 'A',
+			svg: svgBox('<rect x="33" y="33" width="34" height="34" rx="2" fill="#6366f1" stroke="#6366f1" stroke-width="3"/>')
+		},
+		{
+			key: 'B',
+			svg: svgBox('<rect x="33" y="33" width="34" height="34" rx="2" fill="none" stroke="#6366f1" stroke-width="4"/>')
+		},
+		{
+			key: 'C',
+			svg: svgBox('<rect x="22" y="22" width="56" height="56" rx="2" fill="none" stroke="#6366f1" stroke-width="4"/>')
+		},
+		{
+			key: 'D',
+			svg: svgBox('<circle cx="50" cy="50" r="18" fill="none" stroke="#6366f1" stroke-width="4"/>')
+		},
+		{
+			key: 'E',
+			svg: svgBox('<circle cx="50" cy="50" r="30" fill="none" stroke="#6366f1" stroke-width="4"/>')
+		}
 	]
 };
+
+export const TIU_EXAMPLE_ANSWER_HINT =
+	'Jawaban contoh: B (lingkaran besar mengecil menjadi lingkaran kecil, maka persegi besar mengecil menjadi persegi kecil)';
 
 const FIGURATIVE_SET: TiuQuestion = {
 	index: 1,
@@ -288,9 +306,38 @@ const FIGURATIVE_SET: TiuQuestion = {
 	]
 };
 
-export const TIU_EXAMPLE_QUESTION: TiuQuestion = DOT_EXAMPLE_SET;
+export const TIU_EXAMPLE_QUESTION: TiuQuestion = TIU5_EXAMPLE_SET;
 export const TIU_TOTAL_QUESTIONS = 30;
 export const TIU_DURATION_SECONDS = 7 * 60; // 7 Menit
+
+const TIU_OPTION_KEYS: ReadonlyArray<'A' | 'B' | 'C' | 'D' | 'E'> = ['A', 'B', 'C', 'D', 'E'];
+
+export function getTiuQuestionItem(index: number): TiuItemDto {
+	const qNum = index + 1;
+	const qPad = String(qNum).padStart(2, '0');
+	const basePath = `/images/tiu5/questions/q${qPad}`;
+
+	return {
+		index,
+		category: 'Analogi Pola Gambar',
+		prompt:
+			'Perhatikan perubahan dari gambar (1) ke (2), lalu pilih gambar (A–E) yang tepat untuk melengkapi bagian (4) dari (3).',
+		stimuli: [
+			{ imageUrl: `${basePath}/s1.svg`, alt: `Soal ${qNum} gambar 1` },
+			{ imageUrl: `${basePath}/s2.svg`, alt: `Soal ${qNum} gambar 2` },
+			{ imageUrl: `${basePath}/s3.svg`, alt: `Soal ${qNum} gambar 3` },
+			{ svg: QUESTION_MARK_SVG, alt: `Soal ${qNum} bagian yang dicari` }
+		],
+		questionIndex: 3,
+		options: TIU_OPTION_KEYS.map((key) => ({
+			key,
+			media: {
+				imageUrl: `${basePath}/opt-${key.toLowerCase()}.svg`,
+				alt: `Soal ${qNum} pilihan ${key}`
+			}
+		}))
+	};
+}
 
 export const TIU_QUESTIONS: TiuQuestion[] = Array.from({ length: TIU_TOTAL_QUESTIONS }, (_, i) => {
 	if (i === 0) return buildRotationSet(0);

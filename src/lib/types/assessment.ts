@@ -100,15 +100,26 @@ export interface VisualMedia {
 	alt?: string;
 }
 
+export type CfitStimulusLayout = 'series' | 'classification' | 'matrix' | 'topology';
+
+export type CfitExampleLayout = CfitStimulusLayout;
+
 export interface CfitItemDto {
 	subtestId: number;
 	questionIndex: number;
 	stimulus: VisualMedia;
+	optionsMedia?: VisualMedia;
+	layout?: CfitStimulusLayout;
+	promptLabel?: string;
 }
 
 export interface CfitExampleDto {
 	subtestId: number;
 	stimulus: VisualMedia;
+	optionsMedia?: VisualMedia;
+	layout?: CfitStimulusLayout;
+	promptLabel?: string;
+	correctKeys?: string[];
 	answerHint: string;
 }
 
@@ -135,6 +146,7 @@ export interface TiuItemDto {
 }
 
 export interface TiuExampleDto extends TiuItemDto {
+	correctKey?: 'A' | 'B' | 'C' | 'D' | 'E';
 	answerHint: string;
 }
 

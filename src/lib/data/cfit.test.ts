@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { parseSafeSvg } from '$lib/utils/svgSanitizer';
-import { CFIT_SUBTESTS, getCfitExample, getCfitPuzzle } from './cfit';
+import {
+	CFIT_GUIDE_EXAMPLES,
+	CFIT_SUBTEST_LAYOUTS,
+	CFIT_SUBTESTS,
+	getCfitExample,
+	getCfitGuideExample,
+	getCfitPuzzle,
+	getCfitQuestionItem
+} from './cfit';
 
 describe('CFIT puzzle bank integrity', () => {
 	it('generates 50 valid SVG puzzles across 4 subtests without sanitizer drops', () => {
@@ -21,7 +29,7 @@ describe('CFIT puzzle bank integrity', () => {
 		expect(totalCount).toBe(50);
 	});
 
-	it('ensures all 13 Test 1 series puzzles have 6 visually distinct options (no duplicate correct frame)', () => {
+	it('ensures all 13 Subtest 1 series puzzles have 6 visually distinct options (no duplicate correct frame)', () => {
 		const sub0 = CFIT_SUBTESTS[0];
 		for (let q = 0; q < sub0.totalQ; q++) {
 			const puzzle = getCfitPuzzle(0, q);
@@ -61,5 +69,71 @@ describe('CFIT puzzle bank integrity', () => {
 			expect(ex.stimulusHtml).not.toBe(q1.stimulusHtml);
 			expect(parseSafeSvg(ex.stimulusHtml)).not.toBeNull();
 		}
+	});
+
+	it('uses consistent Subtest 1-4 naming across CFIT_SUBTESTS metadata', () => {
+		expect(CFIT_SUBTESTS.map((s) => s.name)).toEqual([
+			'Subtest 1',
+			'Subtest 2',
+			'Subtest 3',
+			'Subtest 4'
+		]);
+		for (const sub of CFIT_SUBTESTS) {
+			const expectedLabel = `Subtest ${sub.id + 1}`;
+			expect(sub.sidebarLabel).toBe(`Cognitive - ${expectedLabel}`);
+			expect(sub.guideTitle).toContain(expectedLabel);
+		}
+	});
+
+	it('defines valid CFIT 3A vector SVG guide examples for all 4 subtests', () => {
+		expect(Object.keys(CFIT_GUIDE_EXAMPLES)).toHaveLength(4);
+		const expectedCorrectKeys: Record<number, string[]> = {
+			0: ['E'],
+			1: ['B', 'D'],
+			2: ['C'],
+			3: ['C']
+		};
+		for (const sub of CFIT_SUBTESTS) {
+			const ex = getCfitGuideExample(sub.id);
+			expect(ex.subtestId).toBe(sub.id);
+			expect(ex.stimulus.svg).toBeTruthy();
+			const parsed = parseSafeSvg(ex.stimulus.svg!);
+			expect(parsed).not.toBeNull();
+			expect(parsed?.tag).toBe('svg');
+			expect(ex.optionsMedia).toBeUndefined();
+
+			expect(ex.correctKeys).toEqual(expectedCorrectKeys[sub.id]);
+			expect(ex.correctKeys).toHaveLength(sub.multiPick);
+			for (const key of ex.correctKeys ?? []) {
+				expect(sub.optionKeys).toContain(key);
+			}
+			expect(ex.answerHint.trim().length).toBeGreaterThan(0);
+		}
+	});
+
+	it('builds 50 standardized CFIT 3A question DTOs without answer keys', () => {
+		let totalCount = 0;
+		for (const sub of CFIT_SUBTESTS) {
+			for (let q = 0; q < sub.totalQ; q++) {
+				totalCount += 1;
+				const item = getCfitQuestionItem(sub.id, q);
+				expect(item.subtestId).toBe(sub.id);
+				expect(item.questionIndex).toBe(q);
+				expect(item.layout).toBe(CFIT_SUBTEST_LAYOUTS[sub.id]);
+				expect('correctKeys' in item).toBe(false);
+				expect(item.stimulus.imageUrl).toMatch(
+					/^\/images\/cfit3a\/questions\/subtest-[1-4]\/q\d{2}-soal\.svg$/
+				);
+
+				if (sub.id === 1) {
+					expect(item.optionsMedia).toBeUndefined();
+				} else {
+					expect(item.optionsMedia?.imageUrl).toMatch(
+						/^\/images\/cfit3a\/questions\/subtest-[1-4]\/q\d{2}-jawaban\.svg$/
+					);
+				}
+			}
+		}
+		expect(totalCount).toBe(50);
 	});
 });

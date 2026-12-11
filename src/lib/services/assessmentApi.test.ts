@@ -5,16 +5,36 @@ describe('assessmentApi backend-ready adapter', () => {
 	it('strips answer keys from CFIT, TIU, and TBC question DTOs', async () => {
 		const cfit = await assessmentApi.getCfitPackage();
 		expect(Object.keys(cfit.items)).toHaveLength(50);
+		expect(Object.keys(cfit.examples)).toHaveLength(4);
+		for (const example of Object.values(cfit.examples)) {
+			expect(example.stimulus.svg).toBeTruthy();
+			expect(example.answerHint).toBeTruthy();
+		}
 		for (const item of Object.values(cfit.items)) {
 			expect('correctKeys' in item).toBe(false);
-			expect(item.stimulus.svg).toBeTruthy();
+			expect(item.stimulus.imageUrl).toBeTruthy();
+			if (item.subtestId === 1) {
+				expect(item.optionsMedia).toBeUndefined();
+			} else {
+				expect(item.optionsMedia?.imageUrl).toBeTruthy();
+			}
 		}
 
 		const tiu = await assessmentApi.getTiuPackage();
+		expect(tiu.example.answerHint).toBeTruthy();
+		expect(tiu.example.correctKey).toBe('B');
 		expect(tiu.items).toHaveLength(30);
 		for (const item of tiu.items) {
 			expect('correctKey' in item).toBe(false);
+			expect(item.stimuli).toHaveLength(4);
+			expect(item.stimuli[0].imageUrl).toBeTruthy();
+			expect(item.stimuli[1].imageUrl).toBeTruthy();
+			expect(item.stimuli[2].imageUrl).toBeTruthy();
+			expect(item.stimuli[3].svg).toBeTruthy();
 			expect(item.options).toHaveLength(5);
+			for (const opt of item.options) {
+				expect(opt.media.imageUrl).toBeTruthy();
+			}
 		}
 
 		const tbc = await assessmentApi.getTbcPackage();

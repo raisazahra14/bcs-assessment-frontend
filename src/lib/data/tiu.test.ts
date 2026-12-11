@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { parseSafeSvg } from '$lib/utils/svgSanitizer';
-import { TIU_EXAMPLE_QUESTION, TIU_QUESTIONS, TIU_TOTAL_QUESTIONS } from './tiu';
+import { TIU_EXAMPLE_QUESTION, TIU_QUESTIONS, TIU_TOTAL_QUESTIONS, getTiuQuestionItem } from './tiu';
 
 describe('TIU question bank integrity', () => {
 	it('contains 30 timed questions separate from the intro example question', () => {
 		expect(TIU_TOTAL_QUESTIONS).toBe(30);
 		expect(TIU_QUESTIONS).toHaveLength(TIU_TOTAL_QUESTIONS);
 		expect(TIU_EXAMPLE_QUESTION.isExample).toBe(true);
+		expect(TIU_EXAMPLE_QUESTION.correctKey).toBe('B');
 		expect(TIU_QUESTIONS.every((q) => !q.isExample)).toBe(true);
 	});
 
@@ -33,6 +34,28 @@ describe('TIU question bank integrity', () => {
 		expect(new Set(signatures).size).toBeGreaterThanOrEqual(6);
 		for (let i = 1; i < polygonItems.length; i++) {
 			expect(signatures[i]).not.toBe(signatures[i - 1]);
+		}
+	});
+
+	it('builds 30 standardized TIU 5 question DTOs without answer keys', () => {
+		for (let i = 0; i < TIU_TOTAL_QUESTIONS; i++) {
+			const item = getTiuQuestionItem(i);
+			expect(item.index).toBe(i);
+			expect(item.questionIndex).toBe(3);
+			expect('correctKey' in item).toBe(false);
+			expect(item.stimuli).toHaveLength(4);
+			for (let s = 0; s < 3; s++) {
+				expect(item.stimuli[s].imageUrl).toMatch(
+					new RegExp(`^/images/tiu5/questions/q\\d{2}/s${s + 1}\\.svg$`)
+				);
+			}
+			expect(parseSafeSvg(item.stimuli[3].svg!)).not.toBeNull();
+			expect(item.options).toHaveLength(5);
+			for (const opt of item.options) {
+				expect(opt.media.imageUrl).toMatch(
+					new RegExp(`^/images/tiu5/questions/q\\d{2}/opt-${opt.key.toLowerCase()}\\.svg$`)
+				);
+			}
 		}
 	});
 });

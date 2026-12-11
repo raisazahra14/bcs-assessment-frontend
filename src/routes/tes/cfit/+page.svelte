@@ -3,7 +3,8 @@
 	import { fade } from 'svelte/transition';
 	import TestHeader from '$lib/components/TestHeader.svelte';
 	import TestCompletionCard from '$lib/components/TestCompletionCard.svelte';
-	import VisualStimulus from '$lib/components/VisualStimulus.svelte';
+	import CfitExampleCard from '$lib/components/CfitExampleCard.svelte';
+	import CfitStimulusView from '$lib/components/CfitStimulusView.svelte';
 	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { assessment } from '$lib/stores/assessment.svelte';
 	import type { CfitPackageDto } from '$lib/types/assessment';
@@ -349,7 +350,7 @@
 		stage = 'completed';
 		persistAutosave();
 		const totalAns = totalAnsweredCount;
-		const summary = `${totalAns}/${totalCfitItems} soal (4 subtes)`;
+		const summary = `${totalAns}/${totalCfitItems} soal (4 subtest)`;
 		const completedAt = new Date().toISOString();
 		assessment.completeTest(
 			'cfit',
@@ -401,7 +402,7 @@
 			</div>
 		</main>
 	{:else if stage === 'intro'}
-		<TestHeader title="Cognitive" subtitle="Penalaran Pola Visual • 4 Subtes" exitHref="/" />
+		<TestHeader title="Cognitive" subtitle="Penalaran Pola Visual • 4 Subtest" exitHref="/" />
 
 		<main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 md:px-8 py-6 md:py-8 space-y-8 md:space-y-10">
 			<!-- Hero Row -->
@@ -413,7 +414,7 @@
 							<rect x="16" y="16" width="348" height="36" rx="16" fill="#4f46e5" />
 							<circle cx="38" cy="34" r="4.5" fill="#fbbf24" />
 							<circle cx="54" cy="34" r="4.5" fill="#c7d2fe" />
-							<text x="72" y="38" fill="#ffffff" font-family="sans-serif" font-weight="700" font-size="11">COGNITIVE • 4 SUBTES</text>
+							<text x="72" y="38" fill="#ffffff" font-family="sans-serif" font-weight="700" font-size="11">COGNITIVE • 4 SUBTEST</text>
 
 							<!-- Mini series -->
 							<rect x="36" y="72" width="64" height="60" rx="10" fill="rgba(148,163,184,0.12)" stroke="currentColor" stroke-opacity="0.25" />
@@ -434,12 +435,12 @@
 
 							<!-- Subtest badges -->
 							<rect x="36" y="150" width="144" height="44" rx="10" fill="rgba(99,102,241,0.12)" stroke="#6366f1" stroke-width="1.5" />
-							<text x="50" y="169" fill="#6366f1" font-family="sans-serif" font-weight="800" font-size="10">TES 1 & TES 3</text>
-							<text x="50" y="184" fill="currentColor" font-family="sans-serif" font-weight="600" font-size="10">Deret & Matriks Pola</text>
+							<text x="50" y="169" fill="#6366f1" font-family="sans-serif" font-weight="800" font-size="10">SUBTEST 1 &amp; 3</text>
+							<text x="50" y="184" fill="currentColor" font-family="sans-serif" font-weight="600" font-size="10">Deret &amp; Matriks Pola</text>
 
 							<rect x="192" y="150" width="142" height="44" rx="10" fill="rgba(245,158,11,0.12)" stroke="#f59e0b" stroke-width="1.5" />
-							<text x="206" y="169" fill="#d97706" font-family="sans-serif" font-weight="800" font-size="10">TES 2 & TES 4</text>
-							<text x="206" y="184" fill="currentColor" font-family="sans-serif" font-weight="600" font-size="10">Klasifikasi & Topologi</text>
+							<text x="206" y="169" fill="#d97706" font-family="sans-serif" font-weight="800" font-size="10">SUBTEST 2 &amp; 4</text>
+							<text x="206" y="184" fill="currentColor" font-family="sans-serif" font-weight="600" font-size="10">Klasifikasi &amp; Topologi</text>
 
 							<!-- Strip -->
 							<rect x="36" y="210" width="298" height="36" rx="10" fill="rgba(148,163,184,0.12)" />
@@ -454,7 +455,7 @@
 				<div class="lg:col-span-7 space-y-5">
 					<div class="space-y-2">
 						<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-black uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
-							4 Subtes • 50 Soal • Memiliki Batas Waktu Pengerjaan
+							4 Subtest • 50 Soal • Memiliki Batas Waktu Pengerjaan
 						</span>
 						<h1 class="text-2xl md:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
 							Cognitive
@@ -467,7 +468,7 @@
 					<ul class="space-y-2.5 text-xs md:text-sm text-slate-700 dark:text-slate-300">
 						{#each [
 							'Setiap bagian memiliki petunjuk pengerjaan berbeda. Perhatikan contoh soal sebelum memulai tiap bagian.',
-							'Bacalah petunjuk dengan teliti dan kerjakan soal sesuai jumlah pilihan jawaban (Test 2 memilih tepat 2 gambar).',
+							'Bacalah petunjuk dengan teliti dan kerjakan soal sesuai jumlah pilihan jawaban (Subtest 2 memilih tepat 2 gambar).',
 							'Setiap bagian memiliki batas waktu pengerjaan terpisah (otomatis lanjut saat waktu habis).',
 							'Kerjakan secara mandiri dan fokus. Jika sudah siap, klik tombol mulai di bawah.'
 						] as rule}
@@ -492,28 +493,13 @@
 			<!-- 4 Subtest Guides Grid -->
 			<section class="space-y-4">
 				<div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-					<h2 class="text-lg font-black text-slate-900 dark:text-white">Petunjuk & Contoh Tiap Bagian</h2>
-					<span class="text-xs font-bold text-indigo-600 dark:text-indigo-400">4 Subtes</span>
+					<h2 class="text-lg font-black text-slate-900 dark:text-white">Petunjuk &amp; Contoh Tiap Bagian</h2>
+					<span class="text-xs font-bold text-indigo-600 dark:text-indigo-400">4 Subtest</span>
 				</div>
 
-				<div class="grid grid-cols-1 md:grid-cols-2 gap-5">
-					{#each subtests as sub}
-						{@const example = pkg?.examples[sub.id]}
-						<article class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-sm space-y-3">
-							<div>
-								<h3 class="text-sm font-black text-slate-900 dark:text-white">{sub.guideTitle}</h3>
-							</div>
-							<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{sub.guideBody}</p>
-							{#if example}
-								<div class="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2 sm:p-3 overflow-x-auto space-y-2">
-									<VisualStimulus media={example.stimulus} />
-									<p class="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-xl px-3 py-1.5 inline-flex items-center gap-1.5">
-										<span class="material-symbols-outlined text-sm">lightbulb</span>
-										<span>{example.answerHint}</span>
-									</p>
-								</div>
-							{/if}
-						</article>
+				<div class="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
+					{#each subtests as sub (sub.id)}
+						<CfitExampleCard subtest={sub} example={pkg?.examples[sub.id]} />
 					{/each}
 				</div>
 			</section>
@@ -585,9 +571,18 @@
 					</div>
 
 					<!-- Crisp SVG / Image Puzzle -->
-					<div class="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2 sm:p-4 flex items-center justify-center overflow-x-auto">
+					<div class="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-3 sm:p-4 flex items-center justify-center overflow-x-auto">
 						{#if currentItem}
-							<VisualStimulus media={currentItem.stimulus} />
+							<CfitStimulusView
+								stimulus={currentItem.stimulus}
+								optionsMedia={currentItem.optionsMedia}
+								layout={currentItem.layout}
+								promptLabel={currentItem.promptLabel}
+								optionKeys={currentSub.optionKeys}
+								variant="exam"
+								selectedKeys={selectedArr}
+								protectMedia={true}
+							/>
 						{/if}
 					</div>
 
@@ -781,8 +776,8 @@
 		<TestHeader title="Cognitive" exitHref="/" exitLabel="Dashboard" />
 		<TestCompletionCard
 			testTitle="Tes Cognitive"
-			message="Seluruh jawaban Anda dari Test 1 hingga Test 4 telah berhasil dikirim dan tersimpan dengan aman di sistem BCS Assessment PT Buana Centra Swakarsa."
-			summaryLabel="Total Soal Terjawab (4 Subtes)"
+			message="Seluruh jawaban Anda dari Subtest 1 hingga Subtest 4 telah berhasil dikirim dan tersimpan dengan aman di sistem BCS Assessment PT Buana Centra Swakarsa."
+			summaryLabel="Total Soal Terjawab (4 Subtest)"
 			summaryValue="{Math.max(totalAnsweredCount, assessment.getTestProgress('cfit').answeredCount)} / {totalCfitItems} Soal"
 		/>
 	{/if}

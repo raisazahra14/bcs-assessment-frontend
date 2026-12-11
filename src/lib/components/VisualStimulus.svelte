@@ -22,6 +22,7 @@
 		alt={media.alt ?? 'Stimulus visual soal'}
 		loading="lazy"
 		decoding="async"
+		draggable="false"
 		onerror={() => (imgFailed = true)}
 		class={imgClass}
 	/>

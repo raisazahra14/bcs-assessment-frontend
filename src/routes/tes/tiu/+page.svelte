@@ -353,12 +353,39 @@
 							{@const isTarget = sIdx === pkg.example.questionIndex}
 							<div class="flex flex-col items-center gap-1">
 								<div class="w-full rounded-xl border-2 p-2 flex items-center justify-center [&_svg]:h-16 sm:[&_svg]:h-20 {isTarget ? 'border-dashed border-amber-500 bg-amber-50/70 dark:bg-amber-950/30' : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60'}">
-									<VisualStimulus media={stim} />
+									<VisualStimulus media={stim} imgClass="w-full h-16 sm:h-20 object-contain select-none" />
 								</div>
 								<span class="font-mono text-[11px] font-bold text-slate-500 dark:text-slate-400">({sIdx + 1})</span>
 							</div>
 						{/each}
 					</div>
+
+					{#if pkg.example.options.length > 0}
+						<div class="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-2.5">
+							<p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+								Pilihan Jawaban Contoh (A–E)
+							</p>
+							<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 sm:gap-3">
+								{#each pkg.example.options as opt}
+									{@const isCorrect = pkg.example.correctKey === opt.key}
+									<div
+										class="flex flex-col items-center gap-1.5 rounded-xl border p-2 sm:p-2.5 [&_svg]:h-14 sm:[&_svg]:h-16 {isCorrect
+											? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/35 ring-1 ring-emerald-400/40'
+											: 'border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50'}"
+									>
+										<VisualStimulus media={opt.media} imgClass="w-full h-14 sm:h-16 object-contain select-none" />
+										<span
+											class="px-2.5 py-0.5 rounded-full text-[11px] font-black {isCorrect
+												? 'bg-emerald-600 text-white'
+												: 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300'}"
+										>
+											Pilihan {opt.key}
+										</span>
+									</div>
+								{/each}
+							</div>
+						</div>
+					{/if}
 				</section>
 			{/if}
 		</main>
@@ -397,13 +424,17 @@
 					</div>
 
 					<!-- Stimulus Row (1) -> (2) = (3) -> (4) -->
-					<div class="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2.5 sm:p-4">
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
+					<div
+						oncontextmenu={(e) => e.preventDefault()}
+						class="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2.5 sm:p-4 select-none"
+					>
 						<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 items-center">
 							{#each currentQ.stimuli as stim, sIdx}
 								{@const isTarget = sIdx === currentQ.questionIndex}
 								<div class="flex flex-col items-center gap-1 sm:gap-1.5">
 									<div class="w-full rounded-xl sm:rounded-2xl border-2 p-2 sm:p-2.5 flex items-center justify-center [&_svg]:h-20 sm:[&_svg]:h-24 {isTarget ? 'border-dashed border-amber-500 bg-amber-50/70 dark:bg-amber-950/30' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'}">
-										<VisualStimulus media={stim} />
+										<VisualStimulus media={stim} imgClass="w-full h-20 sm:h-24 object-contain select-none" />
 									</div>
 									<span class="font-mono text-[11px] sm:text-xs font-black text-slate-600 dark:text-slate-300">
 										({sIdx + 1})
@@ -414,7 +445,8 @@
 					</div>
 
 					<!-- Visual Options A-E -->
-					<div class="space-y-2.5 sm:space-y-3">
+					<!-- svelte-ignore a11y_no_static_element_interactions -->
+					<div oncontextmenu={(e) => e.preventDefault()} class="space-y-2.5 sm:space-y-3 select-none">
 						<div class="flex items-center justify-between text-xs">
 							<span class="font-bold text-slate-800 dark:text-slate-200">Pilihan Jawaban</span>
 							<span class="text-slate-500 dark:text-slate-400">Pilih salah satu gambar (A–E)</span>
@@ -430,7 +462,7 @@
 									onclick={() => selectOption(opt.key)}
 									class="flex flex-col items-center gap-1.5 sm:gap-2 rounded-xl sm:rounded-2xl border p-2 sm:p-3 [&_svg]:h-20 sm:[&_svg]:h-24 transition-all cursor-pointer {isSelected ? 'border-indigo-500 bg-indigo-50/80 dark:bg-indigo-950/50 ring-2 ring-indigo-500/30 shadow-md' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700'}"
 								>
-									<VisualStimulus media={opt.media} />
+									<VisualStimulus media={opt.media} imgClass="w-full h-20 sm:h-24 object-contain select-none" />
 									<span class="px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full text-[11px] font-black {isSelected ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'}">
 										Pilihan {opt.key}
 									</span>

@@ -1,4 +1,4 @@
-import { CFIT_SUBTESTS, getCfitExample, getCfitPuzzle } from '$lib/data/cfit';
+import { CFIT_SUBTESTS, getCfitGuideExample, getCfitQuestionItem } from '$lib/data/cfit';
 import {
 	COLS_PER_SESSION,
 	KRAEPELIN_COLUMNS,
@@ -17,9 +17,10 @@ import {
 import { TBC_DURATION_SECONDS, TBC_QUESTIONS } from '$lib/data/tbc';
 import {
 	TIU_DURATION_SECONDS,
+	TIU_EXAMPLE_ANSWER_HINT,
 	TIU_EXAMPLE_QUESTION,
-	TIU_QUESTIONS,
-	TIU_TOTAL_QUESTIONS
+	TIU_TOTAL_QUESTIONS,
+	getTiuQuestionItem
 } from '$lib/data/tiu';
 import type { AssessmentApiClient } from '$lib/services/assessmentApi';
 import type {
@@ -31,13 +32,6 @@ import type {
 	ParticipantType,
 	SubmissionRecord
 } from '$lib/types/assessment';
-
-const CFIT_EXAMPLE_NOTES: Record<number, string> = {
-	0: 'melanjutkan arah pola deret',
-	1: 'dua gambar berbeda pola',
-	2: 'mengikuti aturan baris dan kolom',
-	3: 'kondisi letak titik identik dengan acuan'
-};
 
 const captchaStore = new Map<string, string>();
 let activeMockSession: ParticipantSessionDto | null = null;
@@ -216,28 +210,20 @@ export const mockAssessmentApi: AssessmentApiClient = {
 		const items: Record<string, CfitItemDto> = {};
 
 		for (const sub of CFIT_SUBTESTS) {
-			const ex = getCfitExample(sub.id);
-			const note = CFIT_EXAMPLE_NOTES[sub.id];
+			const ex = getCfitGuideExample(sub.id);
 			examples[sub.id] = {
-				subtestId: sub.id,
-				stimulus: {
-					svg: ex.stimulusHtml,
-					alt: `${sub.guideTitle} contoh soal`
-				},
-				answerHint: note
-					? `Jawaban contoh: ${ex.correctKeys.join(' & ')} (${note})`
-					: `Jawaban contoh: ${ex.correctKeys.join(' & ')}`
+				...ex,
+				stimulus: { ...ex.stimulus },
+				optionsMedia: ex.optionsMedia ? { ...ex.optionsMedia } : undefined,
+				correctKeys: ex.correctKeys ? [...ex.correctKeys] : undefined
 			};
 
 			for (let q = 0; q < sub.totalQ; q++) {
-				const puzzle = getCfitPuzzle(sub.id, q);
+				const item = getCfitQuestionItem(sub.id, q);
 				items[`${sub.id}-${q}`] = {
-					subtestId: sub.id,
-					questionIndex: q,
-					stimulus: {
-						svg: puzzle.stimulusHtml,
-						alt: `${sub.name} soal nomor ${q + 1}`
-					}
+					...item,
+					stimulus: { ...item.stimulus },
+					optionsMedia: item.optionsMedia ? { ...item.optionsMedia } : undefined
 				};
 			}
 		}
@@ -269,23 +255,20 @@ export const mockAssessmentApi: AssessmentApiClient = {
 					key: opt.key,
 					media: { svg: opt.svg, alt: `Contoh pilihan ${opt.key}` }
 				})),
-				answerHint: 'Jawaban benar: C (3 lingkaran dikali dua menjadi 6 lingkaran)'
+				correctKey: TIU_EXAMPLE_QUESTION.correctKey,
+				answerHint: TIU_EXAMPLE_ANSWER_HINT
 			},
-			items: TIU_QUESTIONS.map((q) => ({
-				index: q.index,
-				isExample: q.isExample,
-				category: q.category,
-				prompt: q.prompt,
-				stimuli: q.stimuli.map((svg, idx) => ({
-					svg,
-					alt: `Soal ${q.index + 1} gambar ${idx + 1}`
-				})),
-				questionIndex: q.questionIndex,
-				options: q.options.map((opt) => ({
-					key: opt.key,
-					media: { svg: opt.svg, alt: `Soal ${q.index + 1} pilihan ${opt.key}` }
-				}))
-			}))
+			items: Array.from({ length: TIU_TOTAL_QUESTIONS }, (_, idx) => {
+				const item = getTiuQuestionItem(idx);
+				return {
+					...item,
+					stimuli: item.stimuli.map((s) => ({ ...s })),
+					options: item.options.map((opt) => ({
+						key: opt.key,
+						media: { ...opt.media }
+					}))
+				};
+			})
 		};
 	},
 

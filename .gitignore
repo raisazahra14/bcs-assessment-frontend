@@ -5,3 +5,11 @@ build
 .env.*
 !.env.example
 .DS_Store
+
+# Confidential CFIT 3A & TIU 5 source & question assets (served from private backend storage in production)
+/cfit3A/
+/soal test cfit/
+/static/images/cfit3a/questions/
+/TIU 5/
+/static/images/tiu5/questions/
+/private-backend-assets/
