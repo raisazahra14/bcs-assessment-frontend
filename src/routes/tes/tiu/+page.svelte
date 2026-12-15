@@ -2,7 +2,9 @@
 	import { onMount } from 'svelte';
 	import TestHeader from '$lib/components/TestHeader.svelte';
 	import TestCompletionCard from '$lib/components/TestCompletionCard.svelte';
+	import TiuPracticeCard from '$lib/components/TiuPracticeCard.svelte';
 	import VisualStimulus from '$lib/components/VisualStimulus.svelte';
+	import { getTiuPracticeItems } from '$lib/data/tiu';
 	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { assessment } from '$lib/stores/assessment.svelte';
 	import type { TiuPackageDto } from '$lib/types/assessment';
@@ -16,7 +18,7 @@
 		writeExamAutosave
 	} from '$lib/utils/exam';
 
-	type Stage = 'intro' | 'running' | 'completed';
+	type Stage = 'intro' | 'practice' | 'running' | 'completed';
 
 	let pkg = $state<TiuPackageDto | null>(null);
 	let loading = $state(true);
@@ -25,11 +27,16 @@
 	let stage = $state<Stage>('intro');
 	let activeIndex = $state(0);
 	let answers = $state<Record<number, 'A' | 'B' | 'C' | 'D' | 'E'>>({});
+	let practiceAnswers = $state<Record<string, 'A' | 'B' | 'C' | 'D' | 'E'>>({});
 	let confirmFinishOpen = $state(false);
 	let endsAt: number | null = null;
 
 	const durationSeconds = $derived(pkg?.durationSeconds ?? 0);
 	const items = $derived(pkg?.items ?? []);
+	const practices = $derived(pkg?.practices ?? getTiuPracticeItems());
+	const practiceAnsweredCount = $derived(
+		practices.filter((p) => Boolean(practiceAnswers[p.id])).length
+	);
 	const totalQuestions = $derived(items.length || pkg?.totalQuestions || 0);
 	const currentQ = $derived(items[activeIndex]);
 	const answeredCount = $derived(Object.keys(answers).length);
@@ -63,20 +70,27 @@
 					stage = 'completed';
 					return;
 				}
-				if (parsed.stage === 'running') {
-					endsAt = resolveAuthoritativeDeadline({
-						expiresAt: loaded.expiresAt,
-						durationSeconds: loaded.durationSeconds,
-						clockOffsetMs: assessment.serverClockOffsetMs,
-						existingDeadline: endsAt
-					});
-					if (computeRemainingSeconds(endsAt, assessment.getAuthoritativeNow()) <= 0) {
-						finishTest();
-					} else {
-						stage = 'running';
+				if (parsed.stage === 'running' || parsed.stage === 'practice') {
+					if (parsed.stage === 'practice' && endsAt === null && !loaded.expiresAt) {
+						stage = 'practice';
 						persistAutosave();
+						return;
 					}
-					return;
+					if (parsed.stage === 'running' || endsAt !== null || loaded.expiresAt) {
+						endsAt = resolveAuthoritativeDeadline({
+							expiresAt: loaded.expiresAt,
+							durationSeconds: loaded.durationSeconds,
+							clockOffsetMs: assessment.serverClockOffsetMs,
+							existingDeadline: endsAt
+						});
+						if (computeRemainingSeconds(endsAt, assessment.getAuthoritativeNow()) <= 0) {
+							finishTest();
+						} else {
+							stage = 'running';
+							persistAutosave();
+						}
+						return;
+					}
 				}
 			}
 			if (assessment.isTestCompleted('tiu')) {
@@ -139,6 +153,30 @@
 		});
 	}
 
+	function scrollToTop() {
+		if (typeof window !== 'undefined') {
+			window.scrollTo({ top: 0, behavior: 'smooth' });
+		}
+	}
+
+	function enterPractice() {
+		if (assessment.isTestCompleted('tiu')) {
+			stage = 'completed';
+			return;
+		}
+		if (endsAt !== null) {
+			startTest();
+			return;
+		}
+		stage = 'practice';
+		persistAutosave();
+		scrollToTop();
+	}
+
+	function pickPracticeOption(practiceId: string, optKey: 'A' | 'B' | 'C' | 'D' | 'E') {
+		practiceAnswers = { ...practiceAnswers, [practiceId]: optKey };
+	}
+
 	function goToQuestion(idx: number) {
 		activeIndex = Math.min(totalQuestions - 1, Math.max(0, idx));
 		persistAutosave();
@@ -166,6 +204,7 @@
 			totalCount: totalQuestions
 		});
 		persistAutosave();
+		scrollToTop();
 	}
 
 	function selectOption(optKey: 'A' | 'B' | 'C' | 'D' | 'E') {
@@ -235,9 +274,9 @@
 			</div>
 		</main>
 	{:else if stage === 'intro'}
-		<TestHeader title="Cognitive" subtitle="Petunjuk & Contoh Soal" exitHref="/" />
+		<TestHeader title="Cognitive" subtitle="Petunjuk Pengerjaan" exitHref="/" />
 
-		<main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 md:px-8 py-6 md:py-10 space-y-8">
+		<main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 md:px-8 py-8 md:py-12 flex items-center">
 			<div class="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
 				<!-- Left: TIU Analogy Board Illustration -->
 				<div class="lg:col-span-6 flex items-center justify-center">
@@ -307,7 +346,7 @@
 
 					<ul class="space-y-3 text-xs md:text-sm text-slate-700 dark:text-slate-300">
 						{#each [
-							'Sebelum mulai, perhatikan contoh soal latihan yang tersedia di bawah ini.',
+							'Sebelum memulai tes inti, Anda akan masuk ke halaman contoh dan soal latihan terlebih dahulu.',
 							'Amati perubahan pada gambar pertama ke kedua, lalu gunakan aturan yang sama untuk menentukan gambar berikutnya.',
 							`Seluruh ${totalQuestions} soal utama (nomor 1 hingga ${totalQuestions}) dihitung dalam penilaian.`,
 							'Pilih jawaban yang paling tepat (A–E) untuk setiap soal dan kerjakan secara mandiri.',
@@ -323,7 +362,7 @@
 					<div class="pt-2 flex items-center gap-3">
 						<button
 							type="button"
-							onclick={startTest}
+							onclick={enterPractice}
 							class="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition-all flex items-center gap-2 cursor-pointer active:scale-95"
 						>
 							<span>Mulai Tes Cognitive</span>
@@ -332,62 +371,142 @@
 					</div>
 				</div>
 			</div>
+		</main>
+	{:else if stage === 'practice'}
+		<TestHeader title="Cognitive" subtitle="Contoh & Latihan" exitHref="/" />
 
+		<main class="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-4 md:px-8 py-5 sm:py-8 space-y-6">
+			<!-- Practice Page Header -->
+			<section class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-1.5">
+				<div class="flex flex-wrap items-center gap-2">
+					<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+						Contoh &amp; Latihan
+					</span>
+				</div>
+				<h1 class="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight">
+					Pahami Contoh &amp; Coba Latihan
+				</h1>
+				<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+					Pelajari contoh berikut dan kerjakan soal latihan untuk melihat jawaban benar beserta pembahasannya sebelum memulai <strong>{totalQuestions} soal</strong>.
+				</p>
+			</section>
+
+			<!-- Example Section -->
 			{#if pkg?.example}
-				<section class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-4">
-					<div class="flex flex-wrap items-center justify-between gap-2">
-						<div>
-							<h2 class="text-sm sm:text-base font-black text-slate-900 dark:text-white">
-								Contoh Soal Pemanasan (Tidak Dihitung)
-							</h2>
-							<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{pkg.example.prompt}</p>
+				<section class="space-y-2.5">
+					<div class="flex items-center justify-between px-1">
+						<h2 class="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+							Petunjuk &amp; Contoh Soal
+						</h2>
+					</div>
+
+					<article class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4">
+						<div class="flex flex-wrap items-center justify-between gap-2">
+							<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black tracking-wide bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800/70">
+								Contoh Soal
+							</span>
 						</div>
-						<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
-							<span class="material-symbols-outlined text-sm">lightbulb</span>
-							<span>{pkg.example.answerHint}</span>
-						</span>
-					</div>
 
-					<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 items-center">
-						{#each pkg.example.stimuli as stim, sIdx}
-							{@const isTarget = sIdx === pkg.example.questionIndex}
-							<div class="flex flex-col items-center gap-1">
-								<div class="w-full rounded-xl border-2 p-2 flex items-center justify-center [&_svg]:h-16 sm:[&_svg]:h-20 {isTarget ? 'border-dashed border-amber-500 bg-amber-50/70 dark:bg-amber-950/30' : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/60'}">
-									<VisualStimulus media={stim} imgClass="w-full h-16 sm:h-20 object-contain select-none" />
-								</div>
-								<span class="font-mono text-[11px] font-bold text-slate-500 dark:text-slate-400">({sIdx + 1})</span>
-							</div>
-						{/each}
-					</div>
+						<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+							{pkg.example.prompt}
+						</p>
 
-					{#if pkg.example.options.length > 0}
-						<div class="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-2.5">
-							<p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-								Pilihan Jawaban Contoh (A–E)
-							</p>
-							<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 sm:gap-3">
-								{#each pkg.example.options as opt}
-									{@const isCorrect = pkg.example.correctKey === opt.key}
-									<div
-										class="flex flex-col items-center gap-1.5 rounded-xl border p-2 sm:p-2.5 [&_svg]:h-14 sm:[&_svg]:h-16 {isCorrect
-											? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/35 ring-1 ring-emerald-400/40'
-											: 'border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50'}"
-									>
-										<VisualStimulus media={opt.media} imgClass="w-full h-14 sm:h-16 object-contain select-none" />
-										<span
-											class="px-2.5 py-0.5 rounded-full text-[11px] font-black {isCorrect
-												? 'bg-emerald-600 text-white'
-												: 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300'}"
-										>
-											Pilihan {opt.key}
-										</span>
+						<div class="rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800 p-2.5 sm:p-4 select-none space-y-4">
+							<div class="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 items-center">
+								{#each pkg.example.stimuli as stim, sIdx}
+									{@const isTarget = sIdx === pkg.example.questionIndex}
+									<div class="flex flex-col items-center gap-1">
+										<div class="w-full rounded-xl sm:rounded-2xl border-2 p-2 flex items-center justify-center [&_svg]:h-16 sm:[&_svg]:h-20 {isTarget ? 'border-dashed border-amber-500 bg-amber-50/70 dark:bg-amber-950/30' : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'}">
+											<VisualStimulus media={stim} imgClass="w-full h-16 sm:h-20 object-contain select-none" />
+										</div>
+										<span class="font-mono text-[11px] font-black text-slate-600 dark:text-slate-300">({sIdx + 1})</span>
 									</div>
 								{/each}
 							</div>
+
+							{#if pkg.example.options.length > 0}
+								<div class="border-t border-slate-200/70 dark:border-slate-800 pt-4 space-y-2.5">
+									<p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+										Pilihan Jawaban Contoh (A–E)
+									</p>
+									<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 sm:gap-3">
+										{#each pkg.example.options as opt}
+											{@const isCorrect = pkg.example.correctKey === opt.key}
+											<div
+												class="flex flex-col items-center gap-1.5 rounded-xl border p-2 sm:p-2.5 [&_svg]:h-14 sm:[&_svg]:h-16 {isCorrect
+													? 'border-emerald-400 dark:border-emerald-700 bg-emerald-50/70 dark:bg-emerald-950/35 ring-1 ring-emerald-400/40'
+													: 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'}"
+											>
+												<VisualStimulus media={opt.media} imgClass="w-full h-14 sm:h-16 object-contain select-none" />
+												<span
+													class="px-2.5 py-0.5 rounded-full text-[11px] font-black {isCorrect
+														? 'bg-emerald-600 text-white'
+														: 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-300'}"
+												>
+													Pilihan {opt.key}
+												</span>
+											</div>
+										{/each}
+									</div>
+								</div>
+							{/if}
 						</div>
-					{/if}
+
+						<p class="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/60 rounded-xl px-3 py-2 inline-flex items-start gap-1.5 leading-snug">
+							<span class="material-symbols-outlined text-sm mt-0.5 shrink-0">lightbulb</span>
+							<span>{pkg.example.answerHint}</span>
+						</p>
+					</article>
 				</section>
 			{/if}
+
+			<!-- Interactive Practice Questions -->
+			{#if practices.length > 0}
+				<section class="space-y-4">
+					<div class="flex items-center justify-between px-1">
+						<h2 class="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+							Soal Latihan
+						</h2>
+						<span class="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+							{practiceAnsweredCount} / {practices.length} Dijawab
+						</span>
+					</div>
+
+					<div class="space-y-4">
+						{#each practices as practice (practice.id)}
+							<TiuPracticeCard
+								{practice}
+								selectedKey={practiceAnswers[practice.id]}
+								onPick={(key) => pickPracticeOption(practice.id, key)}
+							/>
+						{/each}
+					</div>
+				</section>
+			{/if}
+
+			<!-- Start Core Test CTA -->
+			<section class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+				<div class="flex items-start gap-3">
+					<span class="material-symbols-outlined text-indigo-600 dark:text-indigo-400 text-xl mt-0.5 shrink-0 fill">timer</span>
+					<div class="space-y-0.5">
+						<p class="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+							Siap mengerjakan tes inti?
+						</p>
+						<p class="text-xs text-slate-500 dark:text-slate-400">
+							Waktu pengerjaan untuk {totalQuestions} soal akan langsung berjalan begitu Anda menekan tombol di samping.
+						</p>
+					</div>
+				</div>
+
+				<button
+					type="button"
+					onclick={startTest}
+					class="w-full sm:w-auto shrink-0 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition-all inline-flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+				>
+					<span>Mulai Tes</span>
+					<span class="material-symbols-outlined text-base">arrow_forward</span>
+				</button>
+			</section>
 		</main>
 	{:else if stage === 'running' && currentQ}
 		<TestHeader
@@ -409,16 +528,11 @@
 				<!-- Left Main Question Card -->
 				<section aria-label="Area soal Cognitive" class="lg:col-span-8 bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-6 shadow-sm space-y-4 sm:space-y-6">
 					<!-- Header -->
-					<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 pb-3.5 sm:pb-4 border-b border-slate-100 dark:border-slate-800">
-						<div>
-							<h1 class="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-tight">
-								Soal Nomor {activeIndex + 1} dari {totalQuestions}
-							</h1>
-							<p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-								{currentQ.prompt}
-							</p>
-						</div>
-						<span class="self-start sm:self-auto shrink-0 px-3 py-1 rounded-xl text-[11px] font-black bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+					<div class="flex flex-wrap items-center justify-between gap-2 sm:gap-3 pb-3.5 sm:pb-4 border-b border-slate-100 dark:border-slate-800">
+						<h1 class="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-tight">
+							Soal Nomor {activeIndex + 1} dari {totalQuestions}
+						</h1>
+						<span class="shrink-0 px-3 py-1 rounded-xl text-[11px] font-black bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
 							{currentQ.category}
 						</span>
 					</div>
@@ -449,7 +563,6 @@
 					<div oncontextmenu={(e) => e.preventDefault()} class="space-y-2.5 sm:space-y-3 select-none">
 						<div class="flex items-center justify-between text-xs">
 							<span class="font-bold text-slate-800 dark:text-slate-200">Pilihan Jawaban</span>
-							<span class="text-slate-500 dark:text-slate-400">Pilih salah satu gambar (A–E)</span>
 						</div>
 
 						<div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2 sm:gap-3" role="radiogroup" aria-label="Pilihan gambar Cognitive">

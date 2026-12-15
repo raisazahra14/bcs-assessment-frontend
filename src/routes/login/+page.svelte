@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onDestroy, onMount } from 'svelte';
+	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import SafeSvg from '$lib/components/SafeSvg.svelte';
 	import { CAPTCHA_PROVIDER, ENABLE_DEV_HELPERS, TURNSTILE_SITE_KEY } from '$lib/config/env';
@@ -28,9 +28,6 @@
 		reset: (widgetId?: string) => void;
 	}
 
-	const MAX_LOGIN_ATTEMPTS = 5;
-	const LOCKOUT_SECONDS = 30;
-
 	let username = $state('');
 	let password = $state('');
 	let captchaInput = $state('');
@@ -41,9 +38,6 @@
 	let showPassword = $state(false);
 	let errorMsg = $state('');
 	let isSubmitting = $state(false);
-	let failedAttempts = $state(0);
-	let lockoutSecondsLeft = $state(0);
-	let lockoutTimer: ReturnType<typeof setInterval> | null = null;
 	let turnstileEl = $state<HTMLElement | null>(null);
 	let turnstileWidgetId = $state<string | null>(null);
 
@@ -128,30 +122,8 @@
 		}
 	});
 
-	onDestroy(() => {
-		if (lockoutTimer) clearInterval(lockoutTimer);
-	});
-
-	function startLockout() {
-		lockoutSecondsLeft = LOCKOUT_SECONDS;
-		if (lockoutTimer) clearInterval(lockoutTimer);
-		lockoutTimer = setInterval(() => {
-			if (lockoutSecondsLeft > 1) {
-				lockoutSecondsLeft -= 1;
-			} else {
-				lockoutSecondsLeft = 0;
-				failedAttempts = 0;
-				if (lockoutTimer) {
-					clearInterval(lockoutTimer);
-					lockoutTimer = null;
-				}
-				void refreshCaptcha();
-			}
-		}, 1000);
-	}
-
 	function fillDemoCredentials(type: ParticipantType) {
-		if (!ENABLE_DEV_HELPERS || lockoutSecondsLeft > 0) return;
+		if (!ENABLE_DEV_HELPERS) return;
 		const account = demoAccounts.find((a) => a.type === type);
 		if (!account) return;
 		username = account.username;
@@ -160,21 +132,9 @@
 		errorMsg = '';
 	}
 
-	function recordFailure(message: string) {
-		failedAttempts += 1;
-		if (failedAttempts >= MAX_LOGIN_ATTEMPTS) {
-			errorMsg = `Batas ${MAX_LOGIN_ATTEMPTS} kali percobaan login tercapai. Silakan tunggu ${LOCKOUT_SECONDS} detik sebelum mencoba lagi.`;
-			startLockout();
-		} else {
-			const sisa = MAX_LOGIN_ATTEMPTS - failedAttempts;
-			errorMsg = `${message} (Sisa percobaan: ${sisa}x)`;
-		}
-		void refreshCaptcha();
-	}
-
 	async function handleSubmit(e: Event) {
 		e.preventDefault();
-		if (lockoutSecondsLeft > 0 || isSubmitting) return;
+		if (isSubmitting) return;
 		errorMsg = '';
 
 		if (!username.trim() || !password.trim()) {
@@ -187,6 +147,16 @@
 			return;
 		}
 
+		const preCheck = assessment.checkAccountCanLogin(
+			username,
+			ENABLE_DEV_HELPERS ? selectedDemoType : undefined
+		);
+		if (!preCheck.allowed) {
+			errorMsg = preCheck.message ?? 'Akun Anda tidak dapat login kembali.';
+			void refreshCaptcha();
+			return;
+		}
+
 		isSubmitting = true;
 		try {
 			const res = await assessmentApi.login({
@@ -196,11 +166,18 @@
 				captchaToken: captchaInput.trim(),
 				captchaChallengeId: captchaChallenge?.challengeId
 			});
-			failedAttempts = 0;
+			const postCheck = assessment.checkAccountCanLogin(res.username, res.participantType);
+			if (!postCheck.allowed) {
+				void assessmentApi.logout().catch(() => {});
+				errorMsg = postCheck.message ?? 'Akun Anda tidak dapat login kembali.';
+				void refreshCaptcha();
+				return;
+			}
 			assessment.hydrateFromLogin(res);
 			goto('/', { replaceState: true });
 		} catch (err) {
-			recordFailure(err instanceof Error ? err.message : 'Gagal memverifikasi akun.');
+			errorMsg = err instanceof Error ? err.message : 'Gagal memverifikasi akun.';
+			void refreshCaptcha();
 		} finally {
 			isSubmitting = false;
 		}
@@ -241,6 +218,36 @@
 				Masuk menggunakan akun asesmen terdaftar PT Buana Centra Swakarsa.
 			</p>
 		</div>
+
+		{#if assessment.sessionExpiredNotice}
+			{@const notice = assessment.sessionExpiredNotice}
+			<div
+				role="alert"
+				class="p-3.5 rounded-2xl border text-xs font-semibold flex items-start gap-2.5 {notice.locked
+					? 'bg-rose-50 dark:bg-rose-950/50 border-rose-200 dark:border-rose-500/40 text-rose-700 dark:text-rose-300'
+					: 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-500/40 text-amber-800 dark:text-amber-200'}"
+			>
+				<span
+					class="material-symbols-outlined text-lg shrink-0 mt-0.5 {notice.locked
+						? 'text-rose-500 dark:text-rose-400'
+						: 'text-amber-500 dark:text-amber-400'}"
+				>
+					schedule
+				</span>
+				<div class="flex-1 space-y-1">
+					<p class="font-black">Sesi Asesmen Berakhir (Batas 2 Jam)</p>
+					<p class="leading-relaxed">{notice.message}</p>
+				</div>
+				<button
+					type="button"
+					onclick={() => assessment.clearSessionExpiredNotice()}
+					aria-label="Tutup pemberitahuan sesi berakhir"
+					class="p-0.5 rounded-lg opacity-70 hover:opacity-100 cursor-pointer shrink-0"
+				>
+					<span class="material-symbols-outlined text-base">close</span>
+				</button>
+			</div>
+		{/if}
 
 		{#if errorMsg}
 			<div class="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center gap-2.5">
@@ -361,13 +368,10 @@
 
 				<button
 					type="submit"
-					disabled={isSubmitting || lockoutSecondsLeft > 0}
+					disabled={isSubmitting}
 					class="flex-1 py-3.5 px-4 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-70 disabled:cursor-not-allowed text-white rounded-2xl font-black text-sm shadow-lg shadow-indigo-600/30 hover:shadow-indigo-600/50 transition-all cursor-pointer active:scale-98 flex items-center justify-center gap-2"
 				>
-					{#if lockoutSecondsLeft > 0}
-						<span class="material-symbols-outlined text-lg">lock_clock</span>
-						<span>Tunggu {lockoutSecondsLeft}d</span>
-					{:else if isSubmitting}
+					{#if isSubmitting}
 						<span class="material-symbols-outlined text-lg animate-spin">progress_activity</span>
 						<span>Memverifikasi...</span>
 					{:else}

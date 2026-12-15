@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { parseSafeSvg } from '$lib/utils/svgSanitizer';
-import { TIU_EXAMPLE_QUESTION, TIU_QUESTIONS, TIU_TOTAL_QUESTIONS, getTiuQuestionItem } from './tiu';
+import {
+	TIU_EXAMPLE_QUESTION,
+	TIU_QUESTIONS,
+	TIU_TOTAL_QUESTIONS,
+	getTiuGuideExample,
+	getTiuPracticeItems,
+	getTiuQuestionItem
+} from './tiu';
 
 describe('TIU question bank integrity', () => {
 	it('contains 30 timed questions separate from the intro example question', () => {
@@ -55,6 +62,38 @@ describe('TIU question bank integrity', () => {
 				expect(opt.media.imageUrl).toMatch(
 					new RegExp(`^/images/tiu5/questions/q\\d{2}/opt-${opt.key.toLowerCase()}\\.svg$`)
 				);
+			}
+		}
+	});
+
+	it('provides TIU 5 CONTOH guide example and 2 practice items with verified keys and explanations', () => {
+		const ex = getTiuGuideExample();
+		expect(ex.correctKey).toBe('B');
+		expect(ex.answerHint.trim().length).toBeGreaterThan(0);
+		expect(ex.stimuli).toHaveLength(4);
+		for (let s = 0; s < 3; s++) {
+			expect(ex.stimuli[s].imageUrl).toBe(`/images/tiu5/practice/example/s${s + 1}.svg`);
+		}
+		expect(parseSafeSvg(ex.stimuli[3].svg!)).not.toBeNull();
+		expect(ex.options).toHaveLength(5);
+		for (const opt of ex.options) {
+			expect(opt.media.imageUrl).toBe(`/images/tiu5/practice/example/opt-${opt.key.toLowerCase()}.svg`);
+		}
+
+		const practices = getTiuPracticeItems();
+		expect(practices).toHaveLength(2);
+		expect(practices.map((p) => p.correctKey)).toEqual(['B', 'E']);
+		for (const [idx, p] of practices.entries()) {
+			const slug = `p0${idx + 1}`;
+			expect(p.explanation.trim().length).toBeGreaterThan(0);
+			expect(p.stimuli).toHaveLength(4);
+			for (let s = 0; s < 3; s++) {
+				expect(p.stimuli[s].imageUrl).toBe(`/images/tiu5/practice/${slug}/s${s + 1}.svg`);
+			}
+			expect(parseSafeSvg(p.stimuli[3].svg!)).not.toBeNull();
+			expect(p.options).toHaveLength(5);
+			for (const opt of p.options) {
+				expect(opt.media.imageUrl).toBe(`/images/tiu5/practice/${slug}/opt-${opt.key.toLowerCase()}.svg`);
 			}
 		}
 	});

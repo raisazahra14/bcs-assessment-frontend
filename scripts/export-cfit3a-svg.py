@@ -28,6 +28,8 @@ APPROX_EPSILON_6X = 1.0
 ARTWORK_FILL = "#6366f1"
 CARD_FILL = "rgba(148,163,184,0.08)"
 CARD_STROKE = "rgba(100,116,139,0.40)"
+PLATE_FILL = "rgba(148,163,184,0.04)"
+PLATE_STROKE = "rgba(100,116,139,0.75)"
 ACCENT_AMBER = "#f59e0b"
 AMBER_FILL = "rgba(245,158,11,0.10)"
 ACCENT_INDIGO = "#6366f1"
@@ -36,6 +38,9 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 SOURCE_DIR = ROOT_DIR / "soal test cfit"
 BACKEND_BUNDLE_DIR = ROOT_DIR / "private-backend-assets" / "cfit3a"
 DEV_MIRROR_DIR = ROOT_DIR / "static" / "images" / "cfit3a" / "questions"
+PRACTICE_SOURCE_DIR = ROOT_DIR / "cfit3A"
+PRACTICE_STATIC_DIR = ROOT_DIR / "static" / "images" / "cfit3a" / "practice"
+PRACTICE_BACKEND_DIR = BACKEND_BUNDLE_DIR / "practice"
 
 
 @dataclass(frozen=True)
@@ -45,6 +50,15 @@ class SubtestSpec:
     layout: str
     total_q: int
     has_options: bool
+
+
+@dataclass(frozen=True)
+class PracticeSpec:
+    subtest_id: int
+    slug: str
+    practice_num: int
+    soal_file: str
+    options_file: str | None
 
 
 @dataclass(frozen=True)
@@ -60,6 +74,16 @@ SUBTESTS: tuple[SubtestSpec, ...] = (
     SubtestSpec(1, "subtest-2", "classification", 14, False),
     SubtestSpec(2, "subtest-3", "matrix", 13, True),
     SubtestSpec(3, "subtest-4", "topology", 10, True),
+)
+
+PRACTICE_SPECS: tuple[PracticeSpec, ...] = (
+    PracticeSpec(0, "subtest-1", 1, "Latihan SOAL 1 subtest 1.png", "Latihan JAWABAN 1 subtest 1.png"),
+    PracticeSpec(0, "subtest-1", 2, "Latihan SOAL 2 subtest 1.png", "Latihan JAWABAN 2 subtest 1.png"),
+    PracticeSpec(1, "subtest-2", 1, "Latihan SOAL 1 subtest 2.png", None),
+    PracticeSpec(2, "subtest-3", 1, "Latihan SOAL 1 subtest 3.png", "Latihan JAWABAN 1 subtest 3.png"),
+    PracticeSpec(2, "subtest-3", 2, "Latihan SOAL 2 subtest 3.png", "Latihan JAWABAN 2 subtest 3.png"),
+    PracticeSpec(3, "subtest-4", 1, "Latihan SOAL 2 subtest 4.png", "Latihan JAWABAN 2 subtest 4.png"),
+    PracticeSpec(3, "subtest-4", 2, "Latihan SOAL 3 subtest 4.png", "Latihan JAWABAN 3 subtest 4.png"),
 )
 
 
@@ -403,6 +427,259 @@ def build_row_svg(
     return svg, view_w, view_h, len(boxes)
 
 
+def _piecewise_linear_map(
+    vals: np.ndarray, src_b: np.ndarray, dst_b: np.ndarray
+) -> np.ndarray:
+    """Maps 1D coordinates via piecewise linear breakpoints with linear exterior extrapolation."""
+    out = np.interp(vals, src_b, dst_b)
+    scale = (dst_b[-1] - dst_b[0]) / (src_b[-1] - src_b[0])
+    lo = vals < src_b[0]
+    hi = vals > src_b[-1]
+    out[lo] = dst_b[0] + (vals[lo] - src_b[0]) * scale
+    out[hi] = dst_b[-1] + (vals[hi] - src_b[-1]) * scale
+    return out
+
+
+def extract_torn_plate_polygon(
+    gray: np.ndarray,
+    thresh_val: float,
+    cells: list[tuple[tuple[int, int], BoxRect]],
+    margin: float,
+    cell_sz: float,
+    gap: float,
+    label: str,
+) -> np.ndarray:
+    """Extracts the torn outer plate contour mapped onto the SVG 3x3 grid coordinates."""
+    cmap = dict(cells)
+    c00 = np.array([cmap[(0, 0)].x + cmap[(0, 0)].w / 2.0, cmap[(0, 0)].y + cmap[(0, 0)].h / 2.0])
+    c02 = np.array([cmap[(0, 2)].x + cmap[(0, 2)].w / 2.0, cmap[(0, 2)].y + cmap[(0, 2)].h / 2.0])
+    c01 = np.array([cmap[(0, 1)].x + cmap[(0, 1)].w / 2.0, cmap[(0, 1)].y + cmap[(0, 1)].h / 2.0])
+    c21 = np.array([cmap[(2, 1)].x + cmap[(2, 1)].w / 2.0, cmap[(2, 1)].y + cmap[(2, 1)].h / 2.0])
+
+    ang_h = np.arctan2(c02[1] - c00[1], c02[0] - c00[0])
+    ang_v = np.arctan2(c21[1] - c01[1], c21[0] - c01[0]) - np.pi / 2.0
+    theta = 0.5 * (ang_h + ang_v)
+    ct, st = np.cos(-theta), np.sin(-theta)
+    rot_m = np.array([[ct, -st], [st, ct]], dtype=np.float64)
+    pivot = c01
+
+    def deskew_pts(pts: np.ndarray) -> np.ndarray:
+        return (pts - pivot) @ rot_m.T + pivot
+
+    dboxes: dict[tuple[int, int], tuple[float, float, float, float]] = {}
+    for k, b in cmap.items():
+        corners = np.array(
+            [
+                [b.x + 1.5, b.y + 1.5],
+                [b.x + b.w - 1.5, b.y + 1.5],
+                [b.x + b.w - 1.5, b.y + b.h - 1.5],
+                [b.x + 1.5, b.y + b.h - 1.5],
+            ],
+            dtype=np.float64,
+        )
+        dc = deskew_pts(corners)
+        dboxes[k] = (
+            float(dc[:, 0].min()),
+            float(dc[:, 0].max()),
+            float(dc[:, 1].min()),
+            float(dc[:, 1].max()),
+        )
+
+    col_l = [float(np.mean([dboxes[k][0] for k in dboxes if k[1] == c])) for c in range(3)]
+    col_r = [float(np.mean([dboxes[k][1] for k in dboxes if k[1] == c])) for c in range(3)]
+    row_t = [float(np.mean([dboxes[k][2] for k in dboxes if k[0] == r])) for r in range(3)]
+    row_b = [float(np.mean([dboxes[k][3] for k in dboxes if k[0] == r])) for r in range(3)]
+
+    src_x = np.array([col_l[0], col_r[0], col_l[1], col_r[1], col_l[2], col_r[2]], dtype=np.float64)
+    src_y = np.array([row_t[0], row_b[0], row_t[1], row_b[1], row_t[2], row_b[2]], dtype=np.float64)
+    dst_breaks = np.array(
+        [
+            margin,
+            margin + cell_sz,
+            margin + cell_sz + gap,
+            margin + 2.0 * cell_sz + gap,
+            margin + 2.0 * (cell_sz + gap),
+            margin + 3.0 * cell_sz + 2.0 * gap,
+        ],
+        dtype=np.float64,
+    )
+
+    h, w = gray.shape
+    upscaled = cv2.resize(
+        gray,
+        (w * UPSCALE_FACTOR, h * UPSCALE_FACTOR),
+        interpolation=cv2.INTER_CUBIC,
+    )
+    blurred = cv2.GaussianBlur(upscaled, (5, 5), 1.0)
+    _, bw = cv2.threshold(blurred, thresh_val, 255, cv2.THRESH_BINARY_INV)
+    k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (25, 25))
+    closed = cv2.morphologyEx(bw, cv2.MORPH_CLOSE, k_close)
+
+    ys, xs = np.where(closed > 0)
+    if len(xs) == 0:
+        raise ValueError(f"{label}: empty binary image during torn plate extraction")
+    bbox_area = float(int(xs.max()) + 1 - int(xs.min())) * float(int(ys.max()) + 1 - int(ys.min()))
+
+    cnts, _ = cv2.findContours(closed, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not cnts:
+        raise ValueError(f"{label}: no outer contour found")
+    outer = max(cnts, key=cv2.contourArea)
+    if cv2.contourArea(outer) < 0.55 * bbox_area:
+        raise ValueError(
+            f"{label}: outer contour area {cv2.contourArea(outer):.0f} < 55% of ink bbox area {bbox_area:.0f}"
+        )
+
+    sil = np.zeros_like(bw)
+    cv2.drawContours(sil, [outer], -1, 255, cv2.FILLED)
+    k_erode = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (19, 19))
+    sil = cv2.erode(sil, k_erode)
+
+    cnts2, _ = cv2.findContours(sil, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not cnts2:
+        raise ValueError(f"{label}: outer contour vanished after centerline erosion")
+    outer2 = max(cnts2, key=cv2.contourArea)
+    approx = cv2.approxPolyDP(outer2, 3.0, True).reshape(-1, 2).astype(np.float64) / UPSCALE_FACTOR
+    d_outer = deskew_pts(approx)
+
+    return np.column_stack(
+        [
+            _piecewise_linear_map(d_outer[:, 0], src_x, dst_breaks),
+            _piecewise_linear_map(d_outer[:, 1], src_y, dst_breaks),
+        ]
+    )
+
+
+def polygon_to_path_d(pts: np.ndarray) -> str:
+    cmds = [
+        f"{'M' if i == 0 else 'L'}{fmt_coord(float(px))} {fmt_coord(float(py))}"
+        for i, (px, py) in enumerate(pts)
+    ]
+    return "".join(cmds) + "Z"
+
+
+def sample_rounded_rect_perimeter(
+    x: float, y: float, w: float, h: float, rx: float, arc_steps: int = 8
+) -> np.ndarray:
+    """Samples the perimeter of a rounded rectangle in clockwise order."""
+    r = max(0.0, min(rx, w / 2.0, h / 2.0))
+    pts: list[tuple[float, float]] = []
+
+    def add_line(x0: float, y0: float, x1: float, y1: float) -> None:
+        dist = float(np.hypot(x1 - x0, y1 - y0))
+        steps = max(1, int(np.ceil(dist / 1.5)))
+        for s in range(steps):
+            t = s / steps
+            pts.append((x0 + (x1 - x0) * t, y0 + (y1 - y0) * t))
+
+    def add_arc(cx: float, cy: float, a0: float, a1: float) -> None:
+        if r <= 0.0:
+            return
+        for s in range(arc_steps):
+            ang = a0 + (a1 - a0) * (s / arc_steps)
+            pts.append((cx + r * float(np.cos(ang)), cy + r * float(np.sin(ang))))
+
+    add_line(x + r, y, x + w - r, y)
+    add_arc(x + w - r, y + r, -np.pi / 2.0, 0.0)
+    add_line(x + w, y + r, x + w, y + h - r)
+    add_arc(x + w - r, y + h - r, 0.0, np.pi / 2.0)
+    add_line(x + w - r, y + h, x + r, y + h)
+    add_arc(x + r, y + h - r, np.pi / 2.0, np.pi)
+    add_line(x, y + h - r, x, y + r)
+    add_arc(x + r, y + r, np.pi, 1.5 * np.pi)
+
+    return np.array(pts, dtype=np.float64)
+
+
+def render_clipped_card(
+    plate_poly: np.ndarray, x: float, y: float, w: float, h: float, rx: float, view_sz: int
+) -> list[str]:
+    """Renders a rounded card clipped to plate_poly using explicit fill & open-stroke paths."""
+    if w <= 2.0 or h <= 2.0:
+        return []
+
+    rect_pts = sample_rounded_rect_perimeter(x, y, w, h, rx)
+    out: list[str] = []
+
+    mask_sz = view_sz * UPSCALE_FACTOR
+    plate_mask = np.zeros((mask_sz, mask_sz), dtype=np.uint8)
+    rect_mask = np.zeros((mask_sz, mask_sz), dtype=np.uint8)
+    cv2.fillPoly(plate_mask, [np.round(plate_poly * UPSCALE_FACTOR).astype(np.int32)], 255)
+    cv2.fillPoly(rect_mask, [np.round(rect_pts * UPSCALE_FACTOR).astype(np.int32)], 255)
+    inter = cv2.bitwise_and(plate_mask, rect_mask)
+
+    fill_cnts, _ = cv2.findContours(inter, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    min_fill_area = 18.0 * (UPSCALE_FACTOR ** 2)
+    fill_subpaths: list[str] = []
+    for cnt in fill_cnts:
+        if cv2.contourArea(cnt) < min_fill_area:
+            continue
+        approx = cv2.approxPolyDP(cnt, 2.0, True).reshape(-1, 2).astype(np.float64) / UPSCALE_FACTOR
+        if len(approx) >= 3:
+            fill_subpaths.append(polygon_to_path_d(approx))
+    if fill_subpaths:
+        out.append(f'<path fill="{CARD_FILL}" d="{"".join(fill_subpaths)}"/>')
+
+    plate_f32 = plate_poly.astype(np.float32)
+    dists = np.array(
+        [cv2.pointPolygonTest(plate_f32, (float(px), float(py)), True) for px, py in rect_pts],
+        dtype=np.float64,
+    )
+    n = len(rect_pts)
+    runs: list[list[np.ndarray]] = []
+    curr: list[np.ndarray] | None = None
+
+    for i in range(n):
+        j = (i + 1) % n
+        p0, p1 = rect_pts[i], rect_pts[j]
+        d0, d1 = dists[i], dists[j]
+        in0, in1 = d0 > 0.4, d1 > 0.4
+
+        if in0 and in1:
+            if curr is None:
+                curr = [p0]
+            curr.append(p1)
+        elif in0 and not in1:
+            t = float(np.clip(d0 / (d0 - d1), 0.0, 1.0)) if d0 != d1 else 0.0
+            pint = p0 + (p1 - p0) * t
+            if curr is None:
+                curr = [p0]
+            curr.append(pint)
+            runs.append(curr)
+            curr = None
+        elif not in0 and in1:
+            t = float(np.clip(-d0 / (d1 - d0), 0.0, 1.0)) if d1 != d0 else 0.0
+            pint = p0 + (p1 - p0) * t
+            curr = [pint, p1]
+
+    if curr is not None:
+        if runs and np.allclose(curr[-1], runs[0][0], atol=1e-4):
+            runs[0] = curr[:-1] + runs[0]
+        else:
+            runs.append(curr)
+
+    stroke_subpaths: list[str] = []
+    for run in runs:
+        arr = np.array(run, dtype=np.float64)
+        if len(arr) < 2:
+            continue
+        arc_len = float(np.sum(np.hypot(np.diff(arr[:, 0]), np.diff(arr[:, 1]))))
+        if arc_len < 4.0:
+            continue
+        cmds = [
+            f"{'M' if k == 0 else 'L'}{fmt_coord(float(px))} {fmt_coord(float(py))}"
+            for k, (px, py) in enumerate(arr)
+        ]
+        stroke_subpaths.append("".join(cmds))
+
+    if stroke_subpaths:
+        out.append(
+            f'<path fill="none" stroke="{CARD_STROKE}" stroke-width="1.5" '
+            f'stroke-linecap="round" stroke-linejoin="round" d="{"".join(stroke_subpaths)}"/>'
+        )
+
+    return out
+
+
 def build_matrix_svg(png_path: Path, q_num: int) -> tuple[str, int, int, int]:
     gray = cv2.imread(str(png_path), cv2.IMREAD_GRAYSCALE)
     if gray is None:
@@ -411,13 +688,58 @@ def build_matrix_svg(png_path: Path, q_num: int) -> tuple[str, int, int, int]:
     thresh_val, _ = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
     grid_n, cells = detect_matrix_cells(gray, q_num, str(png_path))
 
+    is_torn_3x3 = q_num >= 8
     if grid_n == 2:
         margin, cell_sz, gap, rx, q_font = 6, 68, 8, 10, 24
+    elif is_torn_3x3:
+        margin, cell_sz, gap, rx, q_font = 20, 62, 7, 8, 22
     else:
         margin, cell_sz, gap, rx, q_font = 6, 62, 7, 8, 22
 
     view_sz = margin * 2 + grid_n * cell_sz + (grid_n - 1) * gap
     parts: list[str] = []
+
+    plate_poly: np.ndarray | None = None
+    plate_d = ""
+    if is_torn_3x3:
+        plate_poly = extract_torn_plate_polygon(
+            gray, thresh_val, cells, float(margin), float(cell_sz), float(gap), str(png_path)
+        )
+        plate_d = polygon_to_path_d(plate_poly)
+        parts.append(f'<path fill="{PLATE_FILL}" d="{plate_d}"/>')
+
+        # Render clipped remnants of torn cells (2,0) [col 1, row 3] and (1,2) [col 3, row 2]
+        cx20 = float(margin)
+        cy20 = float(margin + 2 * (cell_sz + gap))
+        bl_h = plate_poly[
+            (plate_poly[:, 0] >= cx20 + 4.0)
+            & (plate_poly[:, 0] <= cx20 + cell_sz * 0.55)
+            & (plate_poly[:, 1] > float(margin + cell_sz + gap + cell_sz))
+        ]
+        bl_v = plate_poly[
+            (plate_poly[:, 1] >= cy20 + 20.0)
+            & (plate_poly[:, 1] <= cy20 + cell_sz - 4.0)
+            & (plate_poly[:, 0] < float(cx20 + cell_sz + gap))
+        ]
+        y20 = float(np.clip(np.median(bl_h[:, 1]), cy20, cy20 + 5.0)) if len(bl_h) else cy20
+        x20_r = (
+            float(np.clip(np.median(bl_v[:, 0]), cx20 + cell_sz - 5.0, cx20 + cell_sz))
+            if len(bl_v)
+            else cx20 + cell_sz
+        )
+        parts.extend(
+            render_clipped_card(
+                plate_poly, cx20, y20, x20_r - cx20, (cy20 + cell_sz) - y20, float(rx), view_sz
+            )
+        )
+
+        cx12 = float(margin + 2 * (cell_sz + gap))
+        cy12 = float(margin + (cell_sz + gap))
+        parts.extend(
+            render_clipped_card(
+                plate_poly, cx12, cy12, float(cell_sz), float(cell_sz), float(rx), view_sz
+            )
+        )
 
     for (r, c), box in cells:
         cx = margin + c * (cell_sz + gap)
@@ -443,6 +765,12 @@ def build_matrix_svg(png_path: Path, q_num: int) -> tuple[str, int, int, int]:
     qy = margin + qr * (cell_sz + gap)
     parts.append(render_card_rect(qx, qy, cell_sz, cell_sz, rx, "question"))
     parts.append(render_question_mark(qx + cell_sz / 2.0, qy + cell_sz / 2.0, q_font))
+
+    if is_torn_3x3:
+        parts.append(
+            f'<path fill="none" stroke="{PLATE_STROKE}" stroke-width="2" '
+            f'stroke-linejoin="round" stroke-linecap="round" d="{plate_d}"/>'
+        )
 
     svg = wrap_svg(view_sz, view_sz, "".join(parts))
     return svg, view_sz, view_sz, len(cells)
@@ -497,6 +825,55 @@ Setiap file sudah direkonstruksi dengan bingkai kartu rounded modern dan warna t
 4. `Content-Type` wajib `image/svg+xml`.
 """
     (target_dir / "README.md").write_text(content, encoding="utf-8")
+
+
+def export_practice_assets() -> list[dict[str, object]]:
+    """Exports all CFIT 3A practice stimulus & option PNGs from cfit3A/ into static & backend SVGs."""
+    if not PRACTICE_SOURCE_DIR.exists():
+        return []
+
+    practice_items: list[dict[str, object]] = []
+    layout_by_subtest = {s.subtest_id: s.layout for s in SUBTESTS}
+
+    for spec in PRACTICE_SPECS:
+        static_sub = PRACTICE_STATIC_DIR / spec.slug
+        backend_sub = PRACTICE_BACKEND_DIR / spec.slug
+        static_sub.mkdir(parents=True, exist_ok=True)
+        backend_sub.mkdir(parents=True, exist_ok=True)
+
+        p_pad = f"{spec.practice_num:02d}"
+        soal_src = PRACTICE_SOURCE_DIR / spec.soal_file
+        soal_svg, sw, sh, _ = export_stimulus_svg(spec.subtest_id, spec.practice_num, soal_src)
+        soal_rel = f"{spec.slug}/p{p_pad}-soal.svg"
+
+        (PRACTICE_STATIC_DIR / soal_rel).write_text(soal_svg, encoding="utf-8")
+        shutil.copyfile(PRACTICE_STATIC_DIR / soal_rel, PRACTICE_BACKEND_DIR / soal_rel)
+
+        soal_bytes = len(soal_svg.encode("utf-8"))
+        entry: dict[str, object] = {
+            "key": f"{spec.subtest_id}-p{spec.practice_num}",
+            "subtestId": spec.subtest_id,
+            "practiceIndex": spec.practice_num - 1,
+            "layout": layout_by_subtest[spec.subtest_id],
+            "stimulusFile": soal_rel,
+            "stimulusSize": {"width": sw, "height": sh, "bytes": soal_bytes},
+        }
+
+        if spec.options_file:
+            opt_src = PRACTICE_SOURCE_DIR / spec.options_file
+            opt_svg, ow, oh, _ = export_options_svg(spec.subtest_id, opt_src)
+            opt_rel = f"{spec.slug}/p{p_pad}-jawaban.svg"
+
+            (PRACTICE_STATIC_DIR / opt_rel).write_text(opt_svg, encoding="utf-8")
+            shutil.copyfile(PRACTICE_STATIC_DIR / opt_rel, PRACTICE_BACKEND_DIR / opt_rel)
+
+            opt_bytes = len(opt_svg.encode("utf-8"))
+            entry["optionsFile"] = opt_rel
+            entry["optionsSize"] = {"width": ow, "height": oh, "bytes": opt_bytes}
+
+        practice_items.append(entry)
+
+    return practice_items
 
 
 def main() -> None:
@@ -562,13 +939,17 @@ def main() -> None:
 
             manifest_items.append(entry)
 
+    practice_items = export_practice_assets()
+
     manifest = {
         "package": "CFIT-3A",
         "totalQuestions": len(manifest_items),
+        "totalPractices": len(practice_items),
         "totalSvgFiles": total_files,
         "totalVectorizedCells": total_cells,
         "totalBytes": total_bytes,
         "items": manifest_items,
+        "practiceItems": practice_items,
     }
     (BACKEND_BUNDLE_DIR / "manifest.json").write_text(
         json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
@@ -576,7 +957,8 @@ def main() -> None:
     write_handoff_readme(BACKEND_BUNDLE_DIR, total_files, total_bytes)
 
     print(
-        f"Exported {total_files} modern vector SVG files ({total_cells} cells) | "
+        f"Exported {total_files} modern vector SVG files ({total_cells} cells) + "
+        f"{len(practice_items)} practice items | "
         f"{total_bytes / 1024:.1f} KB total (avg {total_bytes / total_files / 1024:.2f} KB/file)"
     )
 

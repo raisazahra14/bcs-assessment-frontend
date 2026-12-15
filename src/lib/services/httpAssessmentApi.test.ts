@@ -84,7 +84,7 @@ describe('httpAssessmentApi', () => {
 		await api.getCfitPackage();
 		await api.getTiuPackage();
 		await api.getTbcPackage();
-		await api.updateProfile('karyawan', { 'Nama Lengkap': 'Raka' });
+		await api.updateProfile('karyawan', { Nama: 'Raka' });
 		await api.submitTestResult({
 			testId: 'tiu',
 			participantType: 'kandidat-karyawan',
@@ -98,7 +98,7 @@ describe('httpAssessmentApi', () => {
 			participantType: 'kandidat-karyawan',
 			username: 'dimas@email.com',
 			candidateName: 'Dimas',
-			candidateCode: 'BCS-01',
+			candidateCode: 'REC01001',
 			profile: {},
 			completedTests: ['tiu'],
 			testAnswers: {}

@@ -2,6 +2,12 @@ import { env } from '$env/dynamic/private';
 import { redirect, type Handle } from '@sveltejs/kit';
 import { API_BASE_URL, USE_MOCK_API } from '$lib/config/env';
 import { VALID_TEST_IDS } from '$lib/config/testCatalog';
+import {
+	isApiPath,
+	isCrossOriginDirectApi,
+	proxyApiRequest,
+	resolveProxyBackendBase
+} from '$lib/server/apiProxy';
 import { normalizeParticipantConfig } from '$lib/services/httpAssessmentApi';
 import type { ParticipantSessionDto, TestId } from '$lib/types/assessment';
 
@@ -22,9 +28,9 @@ function applySecurityHeaders(response: Response): Response {
 
 async function resolveServerSession(
 	cookieHeader: string,
-	fetchFn: typeof fetch
+	backendBase: string,
+	fetchFn: typeof fetch = globalThis.fetch
 ): Promise<ParticipantSessionDto | null> {
-	const backendBase = (env.BACKEND_API_URL || API_BASE_URL || '').trim().replace(/\/+$/, '');
 	if (!backendBase) return null;
 
 	try {
@@ -66,20 +72,44 @@ export const handle: Handle = async ({ event, resolve }) => {
 		return applySecurityHeaders(response);
 	}
 
+	const backendBase = resolveProxyBackendBase(env.BACKEND_API_URL, API_BASE_URL, event.url.origin);
+
+	if (isApiPath(event.url.pathname)) {
+		let clientAddress: string | undefined;
+		try {
+			clientAddress = event.getClientAddress();
+		} catch {
+			clientAddress = undefined;
+		}
+		const proxied = await proxyApiRequest({
+			request: event.request,
+			url: event.url,
+			backendBaseUrl: backendBase,
+			clientAddress
+		});
+		return applySecurityHeaders(proxied);
+	}
+
 	const cookieName = (env.SESSION_COOKIE_NAME || 'bcs_session').trim();
 	const sessionCookie = event.cookies.get(cookieName);
 	event.locals.hasSessionCookie = Boolean(sessionCookie);
 	event.locals.session = null;
 
-	if (sessionCookie) {
+	if (sessionCookie && backendBase) {
 		const cookieHeader = event.request.headers.get('cookie') ?? '';
-		event.locals.session = await resolveServerSession(cookieHeader, event.fetch);
+		event.locals.session = await resolveServerSession(cookieHeader, backendBase, globalThis.fetch);
 	}
 
 	const { pathname } = event.url;
 	const isProtectedRoute = pathname === '/' || pathname.startsWith('/tes/');
+	const crossOriginDirectApi = isCrossOriginDirectApi(API_BASE_URL, event.url.origin);
 
-	if (!event.locals.session && !event.locals.hasSessionCookie && isProtectedRoute) {
+	if (
+		!event.locals.session &&
+		!event.locals.hasSessionCookie &&
+		!crossOriginDirectApi &&
+		isProtectedRoute
+	) {
 		redirect(303, '/panduan');
 	}
 

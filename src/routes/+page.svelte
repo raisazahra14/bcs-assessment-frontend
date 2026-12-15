@@ -238,7 +238,7 @@
 				{#each profileFields.slice(0, 4) as field}
 					<div class="px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800/80">
 						<p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{field.label}</p>
-						<p class="text-xs font-bold text-slate-800 dark:text-slate-200 truncate mt-0.5">{field.value}</p>
+						<p class="text-xs font-bold text-slate-800 dark:text-slate-200 truncate mt-0.5 {field.label === 'Participant ID' ? 'font-mono' : ''}">{field.value}</p>
 					</div>
 				{/each}
 			</div>
@@ -278,8 +278,11 @@
 								<input
 									type={field.type}
 									value={field.value}
+									readonly={field.readonly}
+									aria-readonly={field.readonly ? 'true' : undefined}
 									aria-invalid={Boolean(fieldError)}
 									oninput={(e) => {
+										if (field.readonly) return;
 										profileSavedToast = false;
 										assessment.updateProfileField(
 											assessment.participantType,
@@ -292,7 +295,7 @@
 											profileErrors = nextErrs;
 										}
 									}}
-									class="w-full bg-slate-50 dark:bg-slate-800/80 border {fieldError ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 dark:border-slate-700 focus:border-indigo-500 focus:ring-indigo-500/20'} rounded-2xl py-2.5 px-3.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 font-medium"
+									class="w-full border rounded-2xl py-2.5 px-3.5 text-xs focus:outline-none font-medium {field.label === 'Participant ID' ? 'font-mono' : ''} {field.readonly ? 'bg-slate-100/80 dark:bg-slate-800/40 text-slate-600 dark:text-slate-400 border-slate-200/80 dark:border-slate-700/60 cursor-not-allowed' : `bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-white focus:ring-2 ${fieldError ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 dark:border-slate-700 focus:border-indigo-500 focus:ring-indigo-500/20'}`}"
 								/>
 							{/if}
 							{#if fieldError}

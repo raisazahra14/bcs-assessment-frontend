@@ -1,4 +1,9 @@
-import { CFIT_SUBTESTS, getCfitGuideExample, getCfitQuestionItem } from '$lib/data/cfit';
+import {
+	CFIT_SUBTESTS,
+	getCfitGuideExample,
+	getCfitPracticeItems,
+	getCfitQuestionItem
+} from '$lib/data/cfit';
 import {
 	COLS_PER_SESSION,
 	KRAEPELIN_COLUMNS,
@@ -17,16 +22,18 @@ import {
 import { TBC_DURATION_SECONDS, TBC_QUESTIONS } from '$lib/data/tbc';
 import {
 	TIU_DURATION_SECONDS,
-	TIU_EXAMPLE_ANSWER_HINT,
-	TIU_EXAMPLE_QUESTION,
 	TIU_TOTAL_QUESTIONS,
+	getTiuGuideExample,
+	getTiuPracticeItems,
 	getTiuQuestionItem
 } from '$lib/data/tiu';
+import { SESSION_DURATION_SECONDS } from '$lib/utils/sessionPolicy';
 import type { AssessmentApiClient } from '$lib/services/assessmentApi';
 import type {
 	CaptchaChallengeDto,
 	CfitExampleDto,
 	CfitItemDto,
+	CfitPracticeItemDto,
 	ParticipantConfig,
 	ParticipantSessionDto,
 	ParticipantType,
@@ -151,19 +158,23 @@ export const mockAssessmentApi: AssessmentApiClient = {
 		}
 
 		const participantConfig = cloneParticipantConfig(participantType);
-		const serverNow = new Date().toISOString();
+		const nowMs = Date.now();
+		const serverNow = new Date(nowMs).toISOString();
+		const sessionExpiresAt = new Date(nowMs + SESSION_DURATION_SECONDS * 1000).toISOString();
 		activeMockSession = {
 			username: resolvedUsername,
 			participantType,
 			participantConfig,
-			serverNow
+			serverNow,
+			sessionExpiresAt
 		};
 
 		return {
 			username: resolvedUsername,
 			participantType,
 			participantConfig,
-			serverNow
+			serverNow,
+			sessionExpiresAt
 		};
 	},
 
@@ -207,6 +218,7 @@ export const mockAssessmentApi: AssessmentApiClient = {
 
 	async getCfitPackage() {
 		const examples: Record<number, CfitExampleDto> = {};
+		const practices: Record<number, CfitPracticeItemDto[]> = {};
 		const items: Record<string, CfitItemDto> = {};
 
 		for (const sub of CFIT_SUBTESTS) {
@@ -217,6 +229,8 @@ export const mockAssessmentApi: AssessmentApiClient = {
 				optionsMedia: ex.optionsMedia ? { ...ex.optionsMedia } : undefined,
 				correctKeys: ex.correctKeys ? [...ex.correctKeys] : undefined
 			};
+
+			practices[sub.id] = getCfitPracticeItems(sub.id);
 
 			for (let q = 0; q < sub.totalQ; q++) {
 				const item = getCfitQuestionItem(sub.id, q);
@@ -231,6 +245,7 @@ export const mockAssessmentApi: AssessmentApiClient = {
 		return {
 			subtests: CFIT_SUBTESTS.map((s) => ({ ...s, optionKeys: [...s.optionKeys] })),
 			examples,
+			practices,
 			items,
 			serverNow: new Date().toISOString()
 		};
@@ -241,23 +256,8 @@ export const mockAssessmentApi: AssessmentApiClient = {
 			durationSeconds: TIU_DURATION_SECONDS,
 			totalQuestions: TIU_TOTAL_QUESTIONS,
 			serverNow: new Date().toISOString(),
-			example: {
-				index: TIU_EXAMPLE_QUESTION.index,
-				isExample: true,
-				category: TIU_EXAMPLE_QUESTION.category,
-				prompt: TIU_EXAMPLE_QUESTION.prompt,
-				stimuli: TIU_EXAMPLE_QUESTION.stimuli.map((svg, idx) => ({
-					svg,
-					alt: `Contoh stimulus ${idx + 1}`
-				})),
-				questionIndex: TIU_EXAMPLE_QUESTION.questionIndex,
-				options: TIU_EXAMPLE_QUESTION.options.map((opt) => ({
-					key: opt.key,
-					media: { svg: opt.svg, alt: `Contoh pilihan ${opt.key}` }
-				})),
-				correctKey: TIU_EXAMPLE_QUESTION.correctKey,
-				answerHint: TIU_EXAMPLE_ANSWER_HINT
-			},
+			example: getTiuGuideExample(),
+			practices: getTiuPracticeItems(),
 			items: Array.from({ length: TIU_TOTAL_QUESTIONS }, (_, idx) => {
 				const item = getTiuQuestionItem(idx);
 				return {

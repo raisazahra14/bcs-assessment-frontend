@@ -4,14 +4,27 @@ import {
 	clearAllExamAutosaves,
 	computeClockOffsetMs,
 	getScopedAutosaveKey,
-	getSyncedNow
+	getSyncedNow,
+	resolveAuthoritativeDeadline
 } from '$lib/utils/exam';
+import {
+	SESSION_DURATION_SECONDS,
+	buildSessionExpiredNotice,
+	buildSessionLockedLoginError,
+	canStartNewSession,
+	getRemainingSessions,
+	normalizeSessionAccountKey,
+	recordSessionExpiration,
+	recordSessionStart,
+	type AccountSessionQuotaRecord
+} from '$lib/utils/sessionPolicy';
 import type {
 	LoginResponse,
 	ParticipantConfig,
 	ParticipantProfileField,
 	ParticipantSessionDto,
 	ParticipantType,
+	SessionExpiredNotice,
 	SubmissionRecord,
 	TestId,
 	TestProgressRecord
@@ -36,6 +49,8 @@ interface SessionState {
 	hasAgreedGuidelines: boolean;
 	participantType?: ParticipantType;
 	sessionConfig?: ParticipantConfig | null;
+	sessionExpiresAt?: number | null;
+	sessionExpiredNotice?: SessionExpiredNotice | null;
 }
 
 interface PersistedState {
@@ -43,6 +58,7 @@ interface PersistedState {
 	profileOverrides: Record<ParticipantType, Record<string, string>>;
 	progressByParticipant: Record<ParticipantType, Partial<Record<TestId, TestProgressRecord>>>;
 	submittedByParticipant: Partial<Record<ParticipantType, SubmissionRecord>>;
+	sessionQuotasByAccount?: Record<string, AccountSessionQuotaRecord>;
 }
 
 function createInitialPersistedState(): PersistedState {
@@ -58,7 +74,8 @@ function createInitialPersistedState(): PersistedState {
 			'kandidat-karyawan': {},
 			'kandidat-magang': {}
 		},
-		submittedByParticipant: {}
+		submittedByParticipant: {},
+		sessionQuotasByAccount: {}
 	};
 }
 
@@ -85,6 +102,9 @@ class AssessmentStore {
 	sessionConfig = $state<ParticipantConfig | null>(null);
 	sessionHydrated = $state(false);
 	serverClockOffsetMs = $state(0);
+	sessionExpiresAt = $state<number | null>(null);
+	sessionExpiredNotice = $state<SessionExpiredNotice | null>(null);
+	sessionQuotasByAccount = $state<Record<string, AccountSessionQuotaRecord>>({});
 	profileOverrides = $state<Record<ParticipantType, Record<string, string>>>({
 		karyawan: {},
 		'kandidat-karyawan': {},
@@ -125,6 +145,9 @@ class AssessmentStore {
 					if (parsed.submittedByParticipant) {
 						this.submittedByParticipant = parsed.submittedByParticipant;
 					}
+					if (parsed.sessionQuotasByAccount && typeof parsed.sessionQuotasByAccount === 'object') {
+						this.sessionQuotasByAccount = parsed.sessionQuotasByAccount;
+					}
 				}
 			} catch {
 				// Ignore corrupted localStorage payloads
@@ -150,6 +173,15 @@ class AssessmentStore {
 						this.sessionConfig = parsedSession.sessionConfig;
 						this.sessionHydrated = true;
 					}
+					if (
+						typeof parsedSession.sessionExpiresAt === 'number' &&
+						Number.isFinite(parsedSession.sessionExpiresAt)
+					) {
+						this.sessionExpiresAt = parsedSession.sessionExpiresAt;
+					}
+					if (parsedSession.sessionExpiredNotice && typeof parsedSession.sessionExpiredNotice === 'object') {
+						this.sessionExpiredNotice = parsedSession.sessionExpiredNotice;
+					}
 				}
 			} catch {
 				// Ignore corrupted sessionStorage payloads
@@ -165,7 +197,9 @@ class AssessmentStore {
 				username: this.username,
 				hasAgreedGuidelines: this.hasAgreedGuidelines,
 				participantType: this.participantType,
-				sessionConfig: this.sessionConfig
+				sessionConfig: this.sessionConfig,
+				sessionExpiresAt: this.sessionExpiresAt,
+				sessionExpiredNotice: this.sessionExpiredNotice
 			};
 			sessionStorage.setItem(SESSION_KEY, JSON.stringify(sessionPayload));
 		} catch {
@@ -180,7 +214,8 @@ class AssessmentStore {
 				participantType: this.participantType,
 				profileOverrides: this.profileOverrides,
 				progressByParticipant: this.progressByParticipant,
-				submittedByParticipant: this.submittedByParticipant
+				submittedByParticipant: this.submittedByParticipant,
+				sessionQuotasByAccount: this.sessionQuotasByAccount
 			};
 			localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
 		} catch {
@@ -235,6 +270,24 @@ class AssessmentStore {
 		this.sessionHydrated = true;
 		this.syncServerClock(session.serverNow);
 		this.mergeRemoteProgress(session.participantType, session.progress, session.submission);
+		const accountKey = normalizeSessionAccountKey(session.username);
+		if (accountKey && !this.sessionQuotasByAccount[accountKey]) {
+			this.sessionQuotasByAccount = {
+				...this.sessionQuotasByAccount,
+				[accountKey]: recordSessionStart(undefined, session.participantType)
+			};
+		}
+		if (this.submittedByParticipant[session.participantType]) {
+			this.sessionExpiresAt = null;
+		} else {
+			this.sessionExpiresAt = resolveAuthoritativeDeadline({
+				expiresAt: session.sessionExpiresAt,
+				durationSeconds: SESSION_DURATION_SECONDS,
+				clockOffsetMs: this.serverClockOffsetMs,
+				existingDeadline: this.sessionExpiresAt
+			});
+		}
+		this.sessionExpiredNotice = null;
 		this.persist();
 	}
 
@@ -255,7 +308,99 @@ class AssessmentStore {
 		this.sessionHydrated = true;
 		this.syncServerClock(res.serverNow);
 		this.mergeRemoteProgress(res.participantType, res.progress, res.submission);
+		const accountKey = normalizeSessionAccountKey(this.username);
+		if (accountKey) {
+			this.sessionQuotasByAccount = {
+				...this.sessionQuotasByAccount,
+				[accountKey]: recordSessionStart(this.sessionQuotasByAccount[accountKey], res.participantType)
+			};
+		}
+		if (this.submittedByParticipant[res.participantType]) {
+			this.sessionExpiresAt = null;
+		} else {
+			this.sessionExpiresAt = resolveAuthoritativeDeadline({
+				expiresAt: res.sessionExpiresAt,
+				durationSeconds: SESSION_DURATION_SECONDS,
+				clockOffsetMs: this.serverClockOffsetMs
+			});
+		}
+		this.sessionExpiredNotice = null;
 		this.persist();
+	}
+
+	checkAccountCanLogin(
+		username: string,
+		type?: ParticipantType
+	): { allowed: boolean; message?: string } {
+		const accountKey = normalizeSessionAccountKey(username);
+		if (!accountKey) return { allowed: true };
+		const record = this.sessionQuotasByAccount[accountKey];
+		if (!record) return { allowed: true };
+		const resolvedType = type ?? record.participantType;
+		if (!canStartNewSession(record, resolvedType)) {
+			return {
+				allowed: false,
+				message: buildSessionLockedLoginError(resolvedType)
+			};
+		}
+		return { allowed: true };
+	}
+
+	expireActiveSession(): SessionExpiredNotice | null {
+		if (!this.isLoggedIn) return null;
+		const expiredType = this.participantType;
+		if (this.submittedByParticipant[expiredType]) return null;
+
+		const expiredUser = this.username;
+		const nowIso = new Date(this.getAuthoritativeNow()).toISOString();
+		const accountKey = normalizeSessionAccountKey(expiredUser);
+
+		// Reset penuh progres tes & autosave lokal untuk peserta ini
+		this.progressByParticipant = {
+			...this.progressByParticipant,
+			[expiredType]: {}
+		};
+		if (browser) {
+			clearAllExamAutosaves();
+		}
+
+		const updatedRecord = recordSessionExpiration(
+			accountKey ? this.sessionQuotasByAccount[accountKey] : undefined,
+			expiredType,
+			nowIso
+		);
+		if (accountKey) {
+			this.sessionQuotasByAccount = {
+				...this.sessionQuotasByAccount,
+				[accountKey]: updatedRecord
+			};
+		}
+
+		const notice: SessionExpiredNotice = {
+			username: expiredUser,
+			participantType: expiredType,
+			message: buildSessionExpiredNotice(expiredType, updatedRecord),
+			locked: updatedRecord.locked,
+			remainingSessions: getRemainingSessions(updatedRecord, expiredType),
+			expiredAt: nowIso
+		};
+
+		this.isLoggedIn = false;
+		this.hasAgreedGuidelines = true;
+		this.username = '';
+		this.sessionConfig = null;
+		this.sessionHydrated = false;
+		this.sessionExpiresAt = null;
+		this.serverClockOffsetMs = 0;
+		this.sessionExpiredNotice = notice;
+		this.persist();
+		return notice;
+	}
+
+	clearSessionExpiredNotice() {
+		if (!this.sessionExpiredNotice) return;
+		this.sessionExpiredNotice = null;
+		this.persistSession();
 	}
 
 	clearSession() {
@@ -264,6 +409,7 @@ class AssessmentStore {
 		this.username = '';
 		this.sessionConfig = null;
 		this.sessionHydrated = false;
+		this.sessionExpiresAt = null;
 		this.serverClockOffsetMs = 0;
 		if (browser) {
 			try {
@@ -301,7 +447,7 @@ class AssessmentStore {
 
 	getCandidateName(type: ParticipantType = this.participantType): string {
 		const fields = this.getProfileFields(type);
-		const nameField = fields.find((f) => f.label === 'Nama Lengkap');
+		const nameField = fields.find((f) => f.label === 'Nama' || f.label === 'Nama Lengkap');
 		return nameField?.value || this.username || 'Peserta BCS';
 	}
 
@@ -311,12 +457,17 @@ class AssessmentStore {
 		const overrides = this.profileOverrides[type] ?? {};
 		return base.map((field) => ({
 			...field,
-			value: overrides[field.label] ?? field.value
+			value: field.readonly ? field.value : (overrides[field.label] ?? field.value)
 		}));
 	}
 
 	updateProfileField(type: ParticipantType, label: string, value: string) {
 		if (this.submittedByParticipant[type]) return;
+		const baseField =
+			this.sessionConfig && this.sessionConfig.type === type
+				? this.sessionConfig.fields.find((f) => f.label === label)
+				: undefined;
+		if (baseField?.readonly) return;
 		this.profileOverrides = {
 			...this.profileOverrides,
 			[type]: {
@@ -353,17 +504,22 @@ class AssessmentStore {
 		const errors: Record<string, string> = {};
 		const fields = this.getProfileFields(type);
 		for (const field of fields) {
+			if (field.readonly) continue;
 			const val = field.value.trim();
-			if (field.label === 'Nama Lengkap' && val.length < 2) {
-				errors[field.label] = 'Nama lengkap wajib diisi (minimal 2 karakter).';
-			} else if (field.label === 'Email Aktif') {
+			if ((field.label === 'Nama' || field.label === 'Nama Lengkap') && val.length < 2) {
+				errors[field.label] = 'Nama wajib diisi (minimal 2 karakter).';
+			} else if (field.type === 'email' || field.label === 'Email' || field.label === 'Email Aktif') {
 				if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
 					errors[field.label] = 'Format email tidak valid.';
 				}
-			} else if (field.label === 'No. WhatsApp') {
+			} else if (
+				field.type === 'tel' ||
+				field.label === 'No. HP/WhatsApp' ||
+				field.label === 'No. WhatsApp'
+			) {
 				const digits = val.replace(/\D/g, '');
 				if (digits.length < 9) {
-					errors[field.label] = 'Nomor WhatsApp minimal 9 digit angka.';
+					errors[field.label] = 'Nomor HP/WhatsApp minimal 9 digit angka.';
 				}
 			} else if (!val) {
 				errors[field.label] = `${field.label} tidak boleh kosong.`;
@@ -479,6 +635,7 @@ class AssessmentStore {
 			...this.submittedByParticipant,
 			[type]: record
 		};
+		this.sessionExpiresAt = null;
 		this.persist();
 		return record;
 	}
@@ -490,11 +647,14 @@ class AssessmentStore {
 		this.hasAgreedGuidelines = false;
 		this.sessionConfig = null;
 		this.sessionHydrated = false;
+		this.sessionExpiresAt = null;
+		this.sessionExpiredNotice = null;
 		this.serverClockOffsetMs = 0;
 		this.participantType = fresh.participantType;
 		this.profileOverrides = fresh.profileOverrides;
 		this.progressByParticipant = fresh.progressByParticipant;
 		this.submittedByParticipant = fresh.submittedByParticipant;
+		this.sessionQuotasByAccount = {};
 
 		if (browser) {
 			try {

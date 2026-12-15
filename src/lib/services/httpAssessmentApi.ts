@@ -42,6 +42,7 @@ export function normalizeParticipantConfig(
 		label: raw?.label ?? 'Peserta Asesmen',
 		shortLabel: raw?.shortLabel ?? raw?.label ?? 'Peserta',
 		code: raw?.code ?? '-',
+		purposeCode: raw?.purposeCode,
 		roleDescription: raw?.roleDescription ?? 'Sesi Asesmen PT Buana Centra Swakarsa',
 		fields: raw?.fields ?? [],
 		tests

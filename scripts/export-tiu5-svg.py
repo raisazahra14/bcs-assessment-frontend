@@ -36,7 +36,16 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 SOURCE_DIR = ROOT_DIR / "TIU 5"
 BACKEND_BUNDLE_DIR = ROOT_DIR / "private-backend-assets" / "tiu5"
 DEV_MIRROR_DIR = ROOT_DIR / "static" / "images" / "tiu5" / "questions"
+PRACTICE_SOURCE_DIR = SOURCE_DIR / "CONTOH"
+PRACTICE_STATIC_DIR = ROOT_DIR / "static" / "images" / "tiu5" / "practice"
+PRACTICE_BACKEND_DIR = BACKEND_BUNDLE_DIR / "practice"
 TOTAL_QUESTIONS = 30
+
+CONTOH_SPECS: tuple[tuple[str, str, str], ...] = (
+    ("example", "Contoh SOAL 1.png", "Contoh JAWABAN 1.png"),
+    ("p01", "Latihan SOAL 1.png", "Latihan JAWABAN 1.png"),
+    ("p02", "Latihan SOAL 2.png", "Latihan JAWABAN 2.png"),
+)
 
 
 @dataclass(frozen=True)
@@ -143,8 +152,25 @@ def split_strip_columns(mask: np.ndarray, expected_count: int, label: str) -> li
     return bounds
 
 
+def _find_ink_y_bands(col_mask: np.ndarray) -> list[tuple[int, int]]:
+    row_has_ink = col_mask.sum(axis=1) > 0
+    bands: list[tuple[int, int]] = []
+    in_band = False
+    start = 0
+    for y in range(len(row_has_ink)):
+        if row_has_ink[y] and not in_band:
+            start = y
+            in_band = True
+        elif not row_has_ink[y] and in_band:
+            bands.append((start, y))
+            in_band = False
+    if in_band:
+        bands.append((start, len(row_has_ink)))
+    return bands
+
+
 def extract_figure_slices(
-    path: Path, names: tuple[str, ...], label: str
+    path: Path, names: tuple[str, ...], label: str, strip_top_label: bool = False
 ) -> list[FigureSlice]:
     bgr = load_bgr_on_white(path)
     mask, clean_gray = extract_clean_ink_mask_and_gray(bgr)
@@ -152,22 +178,34 @@ def extract_figure_slices(
 
     slices: list[FigureSlice] = []
     for name, (x0, x1) in zip(names, bounds):
-        sub_mask = mask[:, x0:x1]
+        sub_mask = mask[:, x0:x1].copy()
+        col_gray = clean_gray[:, x0:x1].copy()
+
+        if strip_top_label:
+            bands = _find_ink_y_bands(sub_mask)
+            if len(bands) < 2:
+                raise ValueError(
+                    f"{label} {name}: expected >=2 vertical ink bands to strip top label (found {bands})"
+                )
+            label_end = bands[0][1]
+            sub_mask[:label_end, :] = 0
+            col_gray[:label_end, :] = 255
+
         ys, xs = np.where(sub_mask > 0)
         if len(xs) == 0:
             raise ValueError(f"{label} {name}: empty slice")
         pad_px = 2
         y_min = max(0, int(ys.min()) - pad_px)
-        y_max = min(clean_gray.shape[0], int(ys.max()) + 1 + pad_px)
-        x_min = max(0, x0 + int(xs.min()) - pad_px)
-        x_max = min(clean_gray.shape[1], x0 + int(xs.max()) + 1 + pad_px)
+        y_max = min(col_gray.shape[0], int(ys.max()) + 1 + pad_px)
+        x_min = max(0, int(xs.min()) - pad_px)
+        x_max = min(col_gray.shape[1], int(xs.max()) + 1 + pad_px)
 
         ink_w = int(xs.max()) + 1 - int(xs.min())
         ink_h = int(ys.max()) + 1 - int(ys.min())
         slices.append(
             FigureSlice(
                 name=name,
-                crop_gray=clean_gray[y_min:y_max, x_min:x_max],
+                crop_gray=col_gray[y_min:y_max, x_min:x_max],
                 ink_w=ink_w,
                 ink_h=ink_h,
             )
@@ -264,6 +302,65 @@ Setiap soal terdiri dari 8 file (`s1.svg`, `s2.svg`, `s3.svg` dan `opt-a.svg`–
     (target_dir / "README.md").write_text(content, encoding="utf-8")
 
 
+def export_practice_assets() -> list[dict[str, object]]:
+    """Exports TIU 5 example and practice PNGs from TIU 5/CONTOH/ with per-column label stripping."""
+    if not PRACTICE_SOURCE_DIR.exists():
+        return []
+
+    practice_items: list[dict[str, object]] = []
+    for slug, soal_file, jwb_file in CONTOH_SPECS:
+        soal_path = PRACTICE_SOURCE_DIR / soal_file
+        jwb_path = PRACTICE_SOURCE_DIR / jwb_file
+
+        stim_slices = extract_figure_slices(
+            soal_path, ("s1", "s2", "s3"), f"CONTOH/{soal_file}", strip_top_label=True
+        )
+        opt_slices = extract_figure_slices(
+            jwb_path,
+            tuple(f"opt-{k}" for k in OPTION_KEYS),
+            f"CONTOH/{jwb_file}",
+            strip_top_label=True,
+        )
+        all_slices = stim_slices + opt_slices
+
+        max_span = max(
+            MIN_SHARED_SPAN,
+            *(float(max(s.ink_w, s.ink_h)) for s in all_slices),
+        )
+        shared_scale = (VIEWBOX_SIZE - 2.0 * CANVAS_PAD) / max_span
+
+        static_dir = PRACTICE_STATIC_DIR / slug
+        backend_dir = PRACTICE_BACKEND_DIR / slug
+        static_dir.mkdir(parents=True, exist_ok=True)
+        backend_dir.mkdir(parents=True, exist_ok=True)
+
+        stim_files: list[str] = []
+        opt_files: dict[str, str] = {}
+
+        for fig in all_slices:
+            svg, _ = vectorize_figure_to_svg(fig, shared_scale, f"practice/{slug}/{fig.name}")
+            rel = f"{slug}/{fig.name}.svg"
+            static_out = PRACTICE_STATIC_DIR / rel
+            static_out.write_text(svg, encoding="utf-8")
+            shutil.copyfile(static_out, PRACTICE_BACKEND_DIR / rel)
+
+            if fig.name.startswith("s"):
+                stim_files.append(rel)
+            else:
+                opt_files[fig.name.split("-")[1].upper()] = rel
+
+        practice_items.append(
+            {
+                "slug": slug,
+                "questionIndex": 3,
+                "stimuliFiles": stim_files,
+                "optionFiles": opt_files,
+            }
+        )
+
+    return practice_items
+
+
 def main() -> None:
     if not SOURCE_DIR.exists():
         raise FileNotFoundError(f"Source directory not found: {SOURCE_DIR}")
@@ -321,12 +418,16 @@ def main() -> None:
             }
         )
 
+    practice_items = export_practice_assets()
+
     manifest = {
         "package": "TIU-5",
         "totalQuestions": TOTAL_QUESTIONS,
+        "totalPractices": len(practice_items),
         "totalSvgFiles": total_files,
         "totalBytes": total_bytes,
         "items": manifest_items,
+        "practiceItems": practice_items,
     }
     (BACKEND_BUNDLE_DIR / "manifest.json").write_text(
         json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
@@ -334,7 +435,7 @@ def main() -> None:
     write_handoff_readme(BACKEND_BUNDLE_DIR, total_files, total_bytes)
 
     print(
-        f"Exported {total_files} TIU 5 vector SVG files | "
+        f"Exported {total_files} TIU 5 vector SVG files + {len(practice_items)} CONTOH/practice sets | "
         f"{total_bytes / 1024:.1f} KB total (avg {total_bytes / total_files / 1024:.2f} KB/file)"
     )
 

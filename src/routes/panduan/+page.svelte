@@ -187,18 +187,14 @@
 					<span class="material-symbols-outlined text-indigo-600 dark:text-indigo-400 text-xl">badge</span>
 					<h2 class="text-sm font-black text-slate-900 dark:text-white">Siapkan Akun Anda</h2>
 				</div>
-				<div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs text-slate-600 dark:text-slate-300">
+				<div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-slate-600 dark:text-slate-300">
 					<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1">
 						<p class="font-bold text-slate-800 dark:text-slate-100">Username & Password</p>
 						<p>Pastikan penulisan sesuai, termasuk <strong>huruf besar/kecil dan spasi</strong>.</p>
 					</div>
 					<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1">
-						<p class="font-bold text-slate-800 dark:text-slate-100">Waktu Login</p>
-						<p><strong>Login</strong> sesuai dengan jadwal yang tertera pada undangan asesmen Anda.</p>
-					</div>
-					<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1">
-						<p class="font-bold text-slate-800 dark:text-slate-100">Batas Percobaan Login</p>
-						<p><strong class="text-rose-600 dark:text-rose-400">Dilarang</strong> melakukan percobaan login lebih dari 5 kali.</p>
+						<p class="font-bold text-slate-800 dark:text-slate-100">Waktu Login &amp; Batas Sesi</p>
+						<p><strong>Login</strong> sesuai jadwal undangan. Total sesi aktif berlaku maksimal <strong>2 jam sejak login</strong>.</p>
 					</div>
 				</div>
 			</div>
@@ -211,6 +207,14 @@
 						<li class="flex items-start gap-2.5">
 							<span class="material-symbols-outlined text-indigo-500 text-base mt-0.5 shrink-0 fill">check_circle</span>
 							<span>Setiap bagian asesmen memiliki waktu yang berbeda. Jika waktu habis, sistem akan otomatis melanjutkan ke bagian berikutnya.</span>
+						</li>
+						<li class="flex items-start gap-2.5">
+							<span class="material-symbols-outlined text-indigo-500 text-base mt-0.5 shrink-0 fill">check_circle</span>
+							<span><strong>Batas Waktu Sesi 2 Jam &amp; Reset Otomatis:</strong> Total waktu sesi Anda sejak berhasil login (termasuk saat berada di halaman Dashboard maupun selama mengerjakan tes) adalah maksimal <strong>2 jam</strong>. Jika melebihi 2 jam sebelum seluruh hasil dikirim, sesi otomatis berakhir, seluruh progres tes di-reset dari awal, dan Anda diarahkan kembali ke halaman login.</span>
+						</li>
+						<li class="flex items-start gap-2.5">
+							<span class="material-symbols-outlined text-indigo-500 text-base mt-0.5 shrink-0 fill">check_circle</span>
+							<span><strong>Ketentuan Login Ulang:</strong> Apabila sesi berakhir karena melewati batas 2 jam, akun <strong>kandidat</strong> akan terkunci (tidak dapat login ulang), sedangkan khusus <strong>karyawan internal</strong> diperbolehkan login ulang hingga maksimal <strong>3 kali sesi</strong> (1 login awal + 2 kali login ulang).</span>
 						</li>
 						<li class="flex items-start gap-2.5">
 							<span class="material-symbols-outlined text-indigo-500 text-base mt-0.5 shrink-0 fill">check_circle</span>

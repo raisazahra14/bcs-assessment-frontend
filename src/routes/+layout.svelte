@@ -17,7 +17,7 @@
 	import { theme } from '$lib/theme.svelte';
 	import { assessment } from '$lib/stores/assessment.svelte';
 	import { assessmentApi } from '$lib/services/assessmentApi';
-	import { attachDialogFocusTrap } from '$lib/utils/exam';
+	import { attachDialogFocusTrap, computeRemainingSeconds, startWallClockTicker } from '$lib/utils/exam';
 	import type { TestId } from '$lib/types/assessment';
 	import type { LayoutProps } from './$types';
 
@@ -110,15 +110,60 @@
 		return attachDialogFocusTrap(logoutDialogEl, () => (showLogoutModal = false));
 	});
 
+	function handleSessionExpired() {
+		if (!assessment.isLoggedIn || assessment.activeSubmission) return;
+		const notice = assessment.expireActiveSession();
+		if (notice) {
+			showLogoutModal = false;
+			void assessmentApi.logout().catch(() => {});
+			goto('/login', { replaceState: true });
+		}
+	}
+
+	$effect(() => {
+		if (!browser) return;
+		if (!canAccessDashboard || assessment.activeSubmission || assessment.sessionExpiresAt === null) {
+			return;
+		}
+		const stopTicker = startWallClockTicker(
+			() => assessment.sessionExpiresAt,
+			() => {},
+			handleSessionExpired,
+			1000,
+			() => assessment.getAuthoritativeNow()
+		);
+
+		function checkVisibilityExpiry() {
+			if (assessment.sessionExpiresAt === null) return;
+			if (computeRemainingSeconds(assessment.sessionExpiresAt, assessment.getAuthoritativeNow()) <= 0) {
+				handleSessionExpired();
+			}
+		}
+
+		document.addEventListener('visibilitychange', checkVisibilityExpiry);
+		window.addEventListener('focus', checkVisibilityExpiry);
+
+		return () => {
+			stopTicker();
+			document.removeEventListener('visibilitychange', checkVisibilityExpiry);
+			window.removeEventListener('focus', checkVisibilityExpiry);
+		};
+	});
+
 	function requestLogout() {
 		showLogoutModal = true;
 	}
 
 	async function confirmLogout() {
 		showLogoutModal = false;
-		await assessmentApi.logout();
-		assessment.logout();
-		goto('/panduan', { replaceState: true });
+		try {
+			await assessmentApi.logout();
+		} catch {
+			// Ignore expired session or transient network errors during logout
+		} finally {
+			assessment.logout();
+			goto('/panduan', { replaceState: true });
+		}
 	}
 </script>
 

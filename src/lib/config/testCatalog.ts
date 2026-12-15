@@ -4,6 +4,7 @@ export const ALL_TEST_CATALOG: Record<TestId, TestModuleMeta> = {
 	kraepelin: {
 		id: 'kraepelin',
 		code: 'T001',
+		status: 'Active',
 		name: 'Performance',
 		shortName: 'Performance Test',
 		duration: 'Memiliki Batas Waktu Pengerjaan',
@@ -17,6 +18,7 @@ export const ALL_TEST_CATALOG: Record<TestId, TestModuleMeta> = {
 	papi: {
 		id: 'papi',
 		code: 'T002',
+		status: 'Active',
 		name: 'Personality',
 		shortName: 'Personality Test',
 		duration: 'Tanpa Batas Waktu',
@@ -31,6 +33,7 @@ export const ALL_TEST_CATALOG: Record<TestId, TestModuleMeta> = {
 		id: 'cfit',
 		code: 'T003',
 		version: '3A',
+		status: 'Active',
 		name: 'Cognitive',
 		shortName: 'Cognitive Test',
 		duration: 'Memiliki Batas Waktu Pengerjaan',
@@ -45,6 +48,7 @@ export const ALL_TEST_CATALOG: Record<TestId, TestModuleMeta> = {
 		id: 'tiu',
 		code: 'T004',
 		version: '5',
+		status: 'Active',
 		name: 'Cognitive',
 		shortName: 'Cognitive Test',
 		duration: 'Memiliki Batas Waktu Pengerjaan',
@@ -58,6 +62,7 @@ export const ALL_TEST_CATALOG: Record<TestId, TestModuleMeta> = {
 	tbc: {
 		id: 'tbc',
 		code: 'T005',
+		status: 'Optional',
 		name: 'TBC*',
 		shortName: 'Tes Bidang Kompetensi',
 		duration: 'Memiliki Batas Waktu Pengerjaan',

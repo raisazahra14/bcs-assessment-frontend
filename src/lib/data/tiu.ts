@@ -1,4 +1,9 @@
-import type { TiuItemDto, TiuQuestion } from '$lib/types/assessment';
+import type {
+	TiuExampleDto,
+	TiuItemDto,
+	TiuPracticeItemDto,
+	TiuQuestion
+} from '$lib/types/assessment';
 
 function svgBox(inner: string): string {
 	return `<svg viewBox="0 0 100 100" class="w-full h-24 text-slate-800 dark:text-slate-100" aria-hidden="true">${inner}</svg>`;
@@ -311,6 +316,100 @@ export const TIU_TOTAL_QUESTIONS = 30;
 export const TIU_DURATION_SECONDS = 7 * 60; // 7 Menit
 
 const TIU_OPTION_KEYS: ReadonlyArray<'A' | 'B' | 'C' | 'D' | 'E'> = ['A', 'B', 'C', 'D', 'E'];
+
+export function getTiuGuideExample(): TiuExampleDto {
+	const basePath = '/images/tiu5/practice/example';
+	return {
+		index: 0,
+		isExample: true,
+		category: 'Contoh Soal',
+		prompt:
+			'Perhatikan perubahan dari gambar (1) ke (2), lalu terapkan pola yang sama dari gambar (3) ke (4).',
+		stimuli: [
+			{ imageUrl: `${basePath}/s1.svg`, alt: 'Contoh gambar 1' },
+			{ imageUrl: `${basePath}/s2.svg`, alt: 'Contoh gambar 2' },
+			{ imageUrl: `${basePath}/s3.svg`, alt: 'Contoh gambar 3' },
+			{ svg: QUESTION_MARK_SVG, alt: 'Contoh bagian yang dicari' }
+		],
+		questionIndex: 3,
+		options: TIU_OPTION_KEYS.map((key) => ({
+			key,
+			media: {
+				imageUrl: `${basePath}/opt-${key.toLowerCase()}.svg`,
+				alt: `Contoh pilihan ${key}`
+			}
+		})),
+		correctKey: 'B',
+		answerHint:
+			'Jawaban contoh: B (lingkaran besar mengecil menjadi lingkaran kecil dengan garis tipis yang sama, maka persegi besar mengecil menjadi persegi kecil)'
+	};
+}
+
+export const TIU_PRACTICE_ITEMS: TiuPracticeItemDto[] = [
+	{
+		id: 'tiu-p1',
+		index: 0,
+		practiceIndex: 0,
+		title: 'Latihan 1',
+		category: 'Latihan 1',
+		prompt:
+			'Perhatikan perubahan dari gambar (1) ke (2), lalu terapkan pola yang sama dari gambar (3) ke (4).',
+		stimuli: [
+			{ imageUrl: '/images/tiu5/practice/p01/s1.svg', alt: 'Latihan 1 gambar 1' },
+			{ imageUrl: '/images/tiu5/practice/p01/s2.svg', alt: 'Latihan 1 gambar 2' },
+			{ imageUrl: '/images/tiu5/practice/p01/s3.svg', alt: 'Latihan 1 gambar 3' },
+			{ svg: QUESTION_MARK_SVG, alt: 'Latihan 1 bagian yang dicari' }
+		],
+		questionIndex: 3,
+		options: TIU_OPTION_KEYS.map((key) => ({
+			key,
+			media: {
+				imageUrl: `/images/tiu5/practice/p01/opt-${key.toLowerCase()}.svg`,
+				alt: `Latihan 1 pilihan ${key}`
+			}
+		})),
+		correctKey: 'B',
+		explanation:
+			'Dari gambar (1) ke (2), persegi mendapatkan garis tegak pendek di bagian atas tengahnya. Jika pola yang sama diterapkan pada garis mendatar (3), hasilnya adalah garis mendatar dengan garis tegak pendek di bagian atas tengahnya (B).'
+	},
+	{
+		id: 'tiu-p2',
+		index: 1,
+		practiceIndex: 1,
+		title: 'Latihan 2',
+		category: 'Latihan 2',
+		prompt:
+			'Perhatikan perubahan dari gambar (1) ke (2), lalu terapkan pola yang sama dari gambar (3) ke (4).',
+		stimuli: [
+			{ imageUrl: '/images/tiu5/practice/p02/s1.svg', alt: 'Latihan 2 gambar 1' },
+			{ imageUrl: '/images/tiu5/practice/p02/s2.svg', alt: 'Latihan 2 gambar 2' },
+			{ imageUrl: '/images/tiu5/practice/p02/s3.svg', alt: 'Latihan 2 gambar 3' },
+			{ svg: QUESTION_MARK_SVG, alt: 'Latihan 2 bagian yang dicari' }
+		],
+		questionIndex: 3,
+		options: TIU_OPTION_KEYS.map((key) => ({
+			key,
+			media: {
+				imageUrl: `/images/tiu5/practice/p02/opt-${key.toLowerCase()}.svg`,
+				alt: `Latihan 2 pilihan ${key}`
+			}
+		})),
+		correctKey: 'E',
+		explanation:
+			'Dari gambar (1) ke (2), lingkaran dibelah secara vertikal menjadi setengah lingkaran dengan tinggi yang tetap sama. Maka persegi pada gambar (3) dibelah vertikal menjadi persegi panjang tegak dengan tinggi yang sama (E).'
+	}
+];
+
+export function getTiuPracticeItems(): TiuPracticeItemDto[] {
+	return TIU_PRACTICE_ITEMS.map((item) => ({
+		...item,
+		stimuli: item.stimuli.map((s) => ({ ...s })),
+		options: item.options.map((opt) => ({
+			key: opt.key,
+			media: { ...opt.media }
+		}))
+	}));
+}
 
 export function getTiuQuestionItem(index: number): TiuItemDto {
 	const qNum = index + 1;

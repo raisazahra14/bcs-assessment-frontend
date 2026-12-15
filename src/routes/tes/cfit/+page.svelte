@@ -4,7 +4,9 @@
 	import TestHeader from '$lib/components/TestHeader.svelte';
 	import TestCompletionCard from '$lib/components/TestCompletionCard.svelte';
 	import CfitExampleCard from '$lib/components/CfitExampleCard.svelte';
+	import CfitPracticeCard from '$lib/components/CfitPracticeCard.svelte';
 	import CfitStimulusView from '$lib/components/CfitStimulusView.svelte';
+	import { getCfitPracticeItems } from '$lib/data/cfit';
 	import { assessmentApi } from '$lib/services/assessmentApi';
 	import { assessment } from '$lib/stores/assessment.svelte';
 	import type { CfitPackageDto } from '$lib/types/assessment';
@@ -19,7 +21,7 @@
 		writeExamAutosave
 	} from '$lib/utils/exam';
 
-	type Stage = 'intro' | 'running' | 'completed';
+	type Stage = 'intro' | 'practice' | 'running' | 'completed';
 
 	let pkg = $state<CfitPackageDto | null>(null);
 	let loading = $state(true);
@@ -29,6 +31,7 @@
 	let activeSubtest = $state(0);
 	let activeQ = $state(0);
 	let answers = $state<Record<string, string[]>>({});
+	let practiceAnswers = $state<Record<string, string[]>>({});
 	let lockedSubtests = $state<boolean[]>([]);
 	let subtestEndsAt = $state<(number | null)[]>([]);
 	let confirmFinishOpen = $state(false);
@@ -38,6 +41,15 @@
 	const subtests = $derived(pkg?.subtests ?? []);
 	const totalCfitItems = $derived(subtests.reduce((sum, s) => sum + s.totalQ, 0));
 	const currentSub = $derived(subtests[activeSubtest]);
+	const currentPractices = $derived(
+		pkg?.practices?.[activeSubtest] ?? getCfitPracticeItems(activeSubtest)
+	);
+	const practiceAnsweredCount = $derived.by(() => {
+		if (!currentSub) return 0;
+		return currentPractices.filter(
+			(p) => (practiceAnswers[p.id]?.length ?? 0) >= currentSub.multiPick
+		).length;
+	});
 	const currentItem = $derived(pkg?.items[`${activeSubtest}-${activeQ}`]);
 	const ansKey = $derived(`${activeSubtest}-${activeQ}`);
 	const selectedArr = $derived(answers[ansKey] ?? []);
@@ -45,7 +57,7 @@
 	const subtestAnsweredCount = $derived.by(() => {
 		if (!currentSub) return 0;
 		return Array.from({ length: currentSub.totalQ }, (_, i) => `${activeSubtest}-${i}`).filter(
-			(k) => (answers[k]?.length ?? 0) >= currentSub.multiPick
+			(k) => (answers[k]?.length ?? 0) > 0
 		).length;
 	});
 
@@ -53,7 +65,7 @@
 		let total = 0;
 		for (const sub of subtests) {
 			for (let q = 0; q < sub.totalQ; q++) {
-				if ((answers[`${sub.id}-${q}`]?.length ?? 0) >= sub.multiPick) {
+				if ((answers[`${sub.id}-${q}`]?.length ?? 0) > 0) {
 					total += 1;
 				}
 			}
@@ -64,7 +76,7 @@
 	const firstIncompleteQ = $derived.by(() => {
 		if (!currentSub) return null;
 		for (let i = 0; i < currentSub.totalQ; i++) {
-			if ((answers[`${activeSubtest}-${i}`]?.length ?? 0) < currentSub.multiPick) {
+			if ((answers[`${activeSubtest}-${i}`]?.length ?? 0) === 0) {
 				return i;
 			}
 		}
@@ -143,8 +155,9 @@
 					stage = 'completed';
 					return;
 				}
-				if (parsed.stage === 'running') {
+				if (parsed.stage === 'running' || parsed.stage === 'practice') {
 					const now = assessment.getAuthoritativeNow();
+					let advancedByTimeout = false;
 					while (
 						activeSubtest < loaded.subtests.length &&
 						subtestEndsAt[activeSubtest] !== null &&
@@ -154,13 +167,27 @@
 						if (activeSubtest < loaded.subtests.length - 1) {
 							activeSubtest += 1;
 							activeQ = 0;
+							advancedByTimeout = true;
 						} else {
 							finishTest();
 							return;
 						}
 					}
-					syncSubtestClock(activeSubtest);
-					stage = 'running';
+					if (
+						(parsed.stage === 'practice' || advancedByTimeout) &&
+						subtestEndsAt[activeSubtest] === null
+					) {
+						stage = 'practice';
+						persistAutosave();
+						return;
+					}
+					if (parsed.stage === 'running' || subtestEndsAt[activeSubtest] !== null) {
+						syncSubtestClock(activeSubtest);
+						stage = 'running';
+						persistAutosave();
+						return;
+					}
+					stage = 'practice';
 					persistAutosave();
 					return;
 				}
@@ -196,8 +223,11 @@
 	});
 
 	$effect(() => {
-		if (stage !== 'running') return;
-		return attachBeforeUnloadGuard(() => stage === 'running');
+		const shouldProtect = stage === 'running' || (stage === 'practice' && activeSubtest > 0);
+		if (!shouldProtect) return;
+		return attachBeforeUnloadGuard(
+			() => stage === 'running' || (stage === 'practice' && activeSubtest > 0)
+		);
 	});
 
 	$effect(() => {
@@ -249,7 +279,13 @@
 		});
 	}
 
-	function startTest() {
+	function scrollToTop() {
+		if (typeof window !== 'undefined') {
+			window.scrollTo({ top: 0, behavior: 'smooth' });
+		}
+	}
+
+	function enterPracticeForActiveSubtest() {
 		if (assessment.isTestCompleted('cfit')) {
 			stage = 'completed';
 			return;
@@ -262,6 +298,21 @@
 				finishTest();
 				return;
 			}
+		}
+		if (subtestEndsAt[activeSubtest] !== null) {
+			startActiveSubtest();
+			return;
+		}
+		activeQ = 0;
+		stage = 'practice';
+		persistAutosave();
+		scrollToTop();
+	}
+
+	function startActiveSubtest() {
+		if (assessment.isTestCompleted('cfit')) {
+			stage = 'completed';
+			return;
 		}
 		const rem = syncSubtestClock(activeSubtest);
 		if (rem <= 0) {
@@ -276,6 +327,7 @@
 			totalCount: totalCfitItems
 		});
 		persistAutosave();
+		scrollToTop();
 	}
 
 	function advanceToNextSubtest() {
@@ -284,8 +336,18 @@
 		if (activeSubtest < subtests.length - 1) {
 			activeSubtest += 1;
 			activeQ = 0;
-			syncSubtestClock(activeSubtest);
+			if (subtestEndsAt[activeSubtest] !== null) {
+				const rem = syncSubtestClock(activeSubtest);
+				if (rem <= 0) {
+					handleSubtestTimeout();
+					return;
+				}
+				stage = 'running';
+			} else {
+				stage = 'practice';
+			}
 			persistAutosave();
+			scrollToTop();
 		} else {
 			finishTest();
 		}
@@ -294,6 +356,25 @@
 	function handleSubtestTimeout() {
 		showNextSubtestModal = false;
 		advanceToNextSubtest();
+	}
+
+	function pickPracticeOption(practiceId: string, pick: string) {
+		if (!currentSub) return;
+		const cur = practiceAnswers[practiceId] ? [...practiceAnswers[practiceId]] : [];
+		let updated: string[];
+		if (currentSub.multiPick === 2) {
+			const pos = cur.indexOf(pick);
+			if (pos !== -1) {
+				cur.splice(pos, 1);
+			} else {
+				if (cur.length >= 2) cur.shift();
+				cur.push(pick);
+			}
+			updated = cur;
+		} else {
+			updated = [pick];
+		}
+		practiceAnswers = { ...practiceAnswers, [practiceId]: updated };
 	}
 
 	function pickOption(pick: string) {
@@ -404,9 +485,9 @@
 	{:else if stage === 'intro'}
 		<TestHeader title="Cognitive" subtitle="Penalaran Pola Visual • 4 Subtest" exitHref="/" />
 
-		<main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 md:px-8 py-6 md:py-8 space-y-8 md:space-y-10">
+		<main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 md:px-8 py-8 md:py-12 flex items-center">
 			<!-- Hero Row -->
-			<section class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+			<section class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center w-full">
 				<div class="lg:col-span-5 flex justify-center">
 					<div class="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 shadow-xl">
 						<svg viewBox="0 0 380 280" fill="none" class="w-full h-auto text-slate-800 dark:text-slate-100" aria-hidden="true">
@@ -467,7 +548,7 @@
 
 					<ul class="space-y-2.5 text-xs md:text-sm text-slate-700 dark:text-slate-300">
 						{#each [
-							'Setiap bagian memiliki petunjuk pengerjaan berbeda. Perhatikan contoh soal sebelum memulai tiap bagian.',
+							'Setiap bagian diawali halaman contoh dan soal latihan agar Anda memahami pola pengerjaannya sebelum waktu tes inti dimulai.',
 							'Bacalah petunjuk dengan teliti dan kerjakan soal sesuai jumlah pilihan jawaban (Subtest 2 memilih tepat 2 gambar).',
 							'Setiap bagian memiliki batas waktu pengerjaan terpisah (otomatis lanjut saat waktu habis).',
 							'Kerjakan secara mandiri dan fokus. Jika sudah siap, klik tombol mulai di bawah.'
@@ -481,7 +562,7 @@
 
 					<button
 						type="button"
-						onclick={startTest}
+						onclick={enterPracticeForActiveSubtest}
 						class="px-7 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition-all inline-flex items-center gap-2 cursor-pointer active:scale-95"
 					>
 						<span>Mulai Tes Cognitive</span>
@@ -489,19 +570,113 @@
 					</button>
 				</div>
 			</section>
+		</main>
+	{:else if stage === 'practice' && currentSub}
+		<TestHeader
+			title="Cognitive"
+			subtitle="{currentSub.name} • Contoh & Latihan"
+			blockNavigation={activeSubtest > 0}
+			exitHref="/"
+		/>
 
-			<!-- 4 Subtest Guides Grid -->
-			<section class="space-y-4">
-				<div class="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
-					<h2 class="text-lg font-black text-slate-900 dark:text-white">Petunjuk &amp; Contoh Tiap Bagian</h2>
-					<span class="text-xs font-bold text-indigo-600 dark:text-indigo-400">4 Subtest</span>
+		<main class="flex-1 max-w-4xl w-full mx-auto px-3 sm:px-4 md:px-8 py-5 sm:py-8 space-y-6">
+			<!-- Subtest Stepper -->
+			<ol aria-label="Urutan subtes Cognitive" class="flex flex-wrap items-center gap-1.5 sm:gap-2">
+				{#each subtests as sub}
+					{@const isCur = sub.id === activeSubtest}
+					{@const isLocked = lockedSubtests[sub.id] || sub.id < activeSubtest}
+					<li
+						aria-current={isCur ? 'step' : undefined}
+						class="inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-bold select-none transition-all {isCur
+							? 'bg-indigo-600 text-white shadow-sm'
+							: isLocked
+								? 'bg-slate-100 dark:bg-slate-800/70 text-slate-400 dark:text-slate-600 opacity-65'
+								: 'bg-white dark:bg-slate-900 text-slate-500 dark:text-slate-400 border border-slate-200/80 dark:border-slate-800'}"
+					>
+						{#if isLocked}
+							<span class="material-symbols-outlined text-xs">lock</span>
+						{:else if !isCur}
+							<span class="material-symbols-outlined text-xs">schedule</span>
+						{/if}
+						<span>{sub.name}</span>
+					</li>
+				{/each}
+			</ol>
+
+			<!-- Practice Page Header -->
+			<section class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+				<div class="space-y-1">
+					<div class="flex flex-wrap items-center gap-2">
+						<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-black uppercase tracking-wider bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+							Contoh &amp; Latihan • {currentSub.name}
+						</span>
+					</div>
+					<h1 class="text-lg sm:text-xl font-black text-slate-900 dark:text-white tracking-tight">
+						Pahami Contoh &amp; Coba Latihan {currentSub.name}
+					</h1>
+					<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+						Pelajari contoh berikut dan kerjakan soal latihan untuk melihat jawaban benar beserta pembahasannya sebelum memulai <strong>{currentSub.totalQ} soal {currentSub.name}</strong>.
+					</p>
+				</div>
+			</section>
+
+			<!-- Example Card -->
+			<section class="space-y-2.5">
+				<div class="flex items-center justify-between px-1">
+					<h2 class="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+						Petunjuk &amp; Contoh {currentSub.name}
+					</h2>
+				</div>
+				<CfitExampleCard subtest={currentSub} example={pkg?.examples[activeSubtest]} />
+			</section>
+
+			<!-- Interactive Practice Questions -->
+			{#if currentPractices.length > 0}
+				<section class="space-y-4">
+					<div class="flex items-center justify-between px-1">
+						<h2 class="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+							Soal Latihan {currentSub.name}
+						</h2>
+						<span class="text-xs font-bold text-indigo-600 dark:text-indigo-400">
+							{practiceAnsweredCount} / {currentPractices.length} Dijawab
+						</span>
+					</div>
+
+					<div class="space-y-4">
+						{#each currentPractices as practice (practice.id)}
+							<CfitPracticeCard
+								subtest={currentSub}
+								{practice}
+								selectedKeys={practiceAnswers[practice.id] ?? []}
+								onPick={(key) => pickPracticeOption(practice.id, key)}
+							/>
+						{/each}
+					</div>
+				</section>
+			{/if}
+
+			<!-- Start Subtest CTA -->
+			<section class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+				<div class="flex items-start gap-3">
+					<span class="material-symbols-outlined text-indigo-600 dark:text-indigo-400 text-xl mt-0.5 shrink-0 fill">timer</span>
+					<div class="space-y-0.5">
+						<p class="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+							Siap mengerjakan tes inti {currentSub.name}?
+						</p>
+						<p class="text-xs text-slate-500 dark:text-slate-400">
+							Waktu pengerjaan untuk {currentSub.totalQ} soal {currentSub.name} akan langsung berjalan begitu Anda menekan tombol di samping.
+						</p>
+					</div>
 				</div>
 
-				<div class="grid grid-cols-1 md:grid-cols-2 gap-5 items-stretch">
-					{#each subtests as sub (sub.id)}
-						<CfitExampleCard subtest={sub} example={pkg?.examples[sub.id]} />
-					{/each}
-				</div>
+				<button
+					type="button"
+					onclick={startActiveSubtest}
+					class="w-full sm:w-auto shrink-0 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition-all inline-flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+				>
+					<span>Mulai {currentSub.name}</span>
+					<span class="material-symbols-outlined text-base">arrow_forward</span>
+				</button>
 			</section>
 		</main>
 	{:else if stage === 'running' && currentSub}
@@ -551,15 +726,6 @@
 						{/each}
 					</ol>
 
-					<!-- Subtest Guide Strip -->
-					<div class="rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/50 px-3.5 sm:px-4 py-2.5 sm:py-3 flex items-start gap-2.5">
-						<span class="material-symbols-outlined text-indigo-600 dark:text-indigo-400 text-lg mt-0.5 shrink-0 fill">info</span>
-						<div>
-							<p class="text-xs font-black text-slate-900 dark:text-white">{currentSub.guideTitle}</p>
-							<p class="text-xs text-slate-600 dark:text-slate-300 mt-0.5">{currentSub.guideBody}</p>
-						</div>
-					</div>
-
 					<!-- Question Title -->
 					<div class="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
 						<h1 class="text-base sm:text-lg font-black text-slate-900 dark:text-white">
@@ -590,11 +756,6 @@
 					<div class="space-y-2.5">
 						<div class="flex items-center justify-between text-xs">
 							<span class="font-bold text-slate-800 dark:text-slate-200">Pilih Jawaban</span>
-							<span class="font-semibold text-indigo-600 dark:text-indigo-400">
-								{currentSub.multiPick === 2
-									? `Pilih tepat 2 jawaban (${selectedArr.length}/2 dipilih)`
-									: 'Pilih 1 jawaban'}
-							</span>
 						</div>
 
 						<div class="grid {currentSub.optionKeys.length === 6 ? 'grid-cols-6' : 'grid-cols-5'} gap-1.5 sm:gap-2.5">
@@ -678,13 +839,8 @@
 							<h2 class="text-sm font-black text-slate-900 dark:text-white">Daftar Soal</h2>
 							<div class="flex flex-wrap items-center gap-2.5 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
 								<span class="inline-flex items-center gap-1">
-									<span class="w-2.5 h-2.5 rounded-sm bg-indigo-600"></span>Lengkap
+									<span class="w-2.5 h-2.5 rounded-sm bg-indigo-600"></span>Terjawab
 								</span>
-								{#if currentSub.multiPick === 2}
-									<span class="inline-flex items-center gap-1">
-										<span class="w-2.5 h-2.5 rounded-sm border border-dashed border-amber-500 bg-amber-100 dark:bg-amber-950/60"></span>Sebagian
-									</span>
-								{/if}
 								<span class="inline-flex items-center gap-1">
 									<span class="w-2.5 h-2.5 rounded-sm bg-amber-500"></span>Aktif
 								</span>
@@ -695,8 +851,7 @@
 							{#each Array.from({ length: currentSub.totalQ }) as _, idx}
 								{@const arr = answers[`${activeSubtest}-${idx}`] ?? []}
 								{@const isAct = idx === activeQ}
-								{@const isComplete = arr.length >= currentSub.multiPick}
-								{@const isPartial = arr.length > 0 && arr.length < currentSub.multiPick}
+								{@const isAnswered = arr.length > 0}
 								<button
 									type="button"
 									onclick={() => {
@@ -705,11 +860,9 @@
 									}}
 									class="h-10 rounded-xl border font-mono text-xs font-bold tabular-nums flex items-center justify-center transition-all cursor-pointer {isAct
 										? 'bg-amber-500 text-white border-amber-500 ring-2 ring-amber-500/30 shadow-sm'
-										: isComplete
+										: isAnswered
 											? 'bg-indigo-600 text-white border-indigo-600'
-											: isPartial
-												? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-dashed border-amber-400'
-												: 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'}"
+											: 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-indigo-400'}"
 								>
 									{idx + 1}{#if arr.length > 0}<sup class="ml-0.5 text-[10px] font-black">{arr.join('')}</sup>{/if}
 								</button>
@@ -749,7 +902,7 @@
 							Lanjut ke {subtests[activeSubtest + 1]?.name}?
 						</h2>
 						<p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-							Setelah berpindah ke subtes berikutnya, <strong>{currentSub.name}</strong> akan terkunci permanen dan Anda tidak dapat kembali mengubah jawaban.
+							Setelah melanjutkan, <strong>{currentSub.name}</strong> akan terkunci permanen dan Anda akan masuk ke halaman <strong>Contoh &amp; Latihan {subtests[activeSubtest + 1]?.name}</strong> sebelum tes inti dimulai.
 						</p>
 					</div>
 

@@ -1,6 +1,7 @@
 import type {
 	CfitExampleDto,
 	CfitItemDto,
+	CfitPracticeItemDto,
 	CfitStimulusLayout,
 	CfitSubtestConfig
 } from '$lib/types/assessment';
@@ -23,7 +24,7 @@ export const CFIT_SUBTESTS: CfitSubtestConfig[] = [
 		id: 1,
 		name: 'Subtest 2',
 		sidebarLabel: 'Cognitive - Subtest 2',
-		badge: 'Pilih 2 Jawaban',
+		badge: 'Klasifikasi Gambar',
 		durationSeconds: 240,
 		durationLabel: '4 Menit',
 		guideTitle: 'Petunjuk Subtest 2 — Klasifikasi Gambar',
@@ -339,6 +340,156 @@ export function getCfitGuideExample(subtestId: number): CfitExampleDto {
 	return CFIT_GUIDE_EXAMPLES[subtestId] ?? CFIT_GUIDE_EXAMPLES[0];
 }
 
+export const CFIT_PRACTICE_ITEMS: Record<number, CfitPracticeItemDto[]> = {
+	0: [
+		{
+			id: '0-p1',
+			subtestId: 0,
+			practiceIndex: 0,
+			title: 'Latihan 1',
+			layout: 'series',
+			promptLabel: 'DERET LATIHAN 1',
+			stimulus: {
+				imageUrl: '/images/cfit3a/practice/subtest-1/p01-soal.svg',
+				alt: 'Soal latihan 1 Subtest 1 CFIT 3A'
+			},
+			optionsMedia: {
+				imageUrl: '/images/cfit3a/practice/subtest-1/p01-jawaban.svg',
+				alt: 'Pilihan jawaban A sampai F latihan 1 Subtest 1 CFIT 3A'
+			},
+			correctKeys: ['C'],
+			explanation:
+				'Batang ranting berputar searah jarum jam bertahap ke kanan bawah. Urutan lanjutan yang tepat adalah C (arah ranting kanan atas, ranting cabang di sisi kiri-bawah batang sesuai pola rotasi).'
+		},
+		{
+			id: '0-p2',
+			subtestId: 0,
+			practiceIndex: 1,
+			title: 'Latihan 2',
+			layout: 'series',
+			promptLabel: 'DERET LATIHAN 2',
+			stimulus: {
+				imageUrl: '/images/cfit3a/practice/subtest-1/p02-soal.svg',
+				alt: 'Soal latihan 2 Subtest 1 CFIT 3A'
+			},
+			optionsMedia: {
+				imageUrl: '/images/cfit3a/practice/subtest-1/p02-jawaban.svg',
+				alt: 'Pilihan jawaban A sampai F latihan 2 Subtest 1 CFIT 3A'
+			},
+			correctKeys: ['E'],
+			explanation:
+				'Bagian gelap di sisi atas kotak terus bertambah turun secara bertahap dari kotak ke-1 hingga ke-3 (sekitar seperempat → sepertiga → setengah kotak), sehingga kelanjutan yang tepat adalah E (sekitar dua pertiga bagian atas gelap).'
+		}
+	],
+	1: [
+		{
+			id: '1-p1',
+			subtestId: 1,
+			practiceIndex: 0,
+			title: 'Latihan 1',
+			layout: 'classification',
+			promptLabel: 'LATIHAN 1 — PILIH 2 GAMBAR BERBEDA',
+			stimulus: {
+				imageUrl: '/images/cfit3a/practice/subtest-2/p01-soal.svg',
+				alt: 'Soal latihan 1 Subtest 2 CFIT 3A (opsi A sampai E)'
+			},
+			correctKeys: ['C', 'E'],
+			explanation:
+				'Tiga gambar (A, B, D) merupakan lingkaran polos tanpa isi, sedangkan dua gambar (C dan E) merupakan lingkaran yang memiliki corak bintik di dalamnya.'
+		}
+	],
+	2: [
+		{
+			id: '2-p1',
+			subtestId: 2,
+			practiceIndex: 0,
+			title: 'Latihan 1',
+			layout: 'matrix',
+			promptLabel: 'MATRIKS LATIHAN 1',
+			stimulus: {
+				imageUrl: '/images/cfit3a/practice/subtest-3/p01-soal.svg',
+				alt: 'Soal latihan 1 Subtest 3 CFIT 3A'
+			},
+			optionsMedia: {
+				imageUrl: '/images/cfit3a/practice/subtest-3/p01-jawaban.svg',
+				alt: 'Pilihan jawaban A sampai F latihan 1 Subtest 3 CFIT 3A'
+			},
+			correctKeys: ['B'],
+			explanation:
+				'Ketiga sel matriks yang terisi menampilkan pita diagonal gelap dari sudut kiri bawah ke kanan atas dengan ketebalan yang sama, sehingga kotak kosong diisi oleh B.'
+		},
+		{
+			id: '2-p2',
+			subtestId: 2,
+			practiceIndex: 1,
+			title: 'Latihan 2',
+			layout: 'matrix',
+			promptLabel: 'MATRIKS LATIHAN 2',
+			stimulus: {
+				imageUrl: '/images/cfit3a/practice/subtest-3/p02-soal.svg',
+				alt: 'Soal latihan 2 Subtest 3 CFIT 3A'
+			},
+			optionsMedia: {
+				imageUrl: '/images/cfit3a/practice/subtest-3/p02-jawaban.svg',
+				alt: 'Pilihan jawaban A sampai F latihan 2 Subtest 3 CFIT 3A'
+			},
+			correctKeys: ['F'],
+			explanation:
+				'Pada baris pertama, dua lingkaran polos di kolom kiri berubah menjadi satu lingkaran polos di kolom kanan. Mengikuti pola yang sama pada baris kedua, dua lingkaran polos di kiri bawah berubah menjadi satu lingkaran polos berukuran sama di kanan bawah (F).'
+		}
+	],
+	3: [
+		{
+			id: '3-p1',
+			subtestId: 3,
+			practiceIndex: 0,
+			title: 'Latihan 1',
+			layout: 'topology',
+			promptLabel: 'ACUAN',
+			stimulus: {
+				imageUrl: '/images/cfit3a/practice/subtest-4/p01-soal.svg',
+				alt: 'Acuan latihan 1 Subtest 4 CFIT 3A'
+			},
+			optionsMedia: {
+				imageUrl: '/images/cfit3a/practice/subtest-4/p01-jawaban.svg',
+				alt: 'Pilihan jawaban A sampai E latihan 1 Subtest 4 CFIT 3A'
+			},
+			correctKeys: ['D'],
+			explanation:
+				'Pada gambar acuan, titik berada di dalam segitiga dan di luar persegi panjang. Hanya pada pilihan D terdapat bagian dalam segitiga yang berada di luar persegi panjang untuk menempatkan titik dengan kondisi identik.'
+		},
+		{
+			id: '3-p2',
+			subtestId: 3,
+			practiceIndex: 1,
+			title: 'Latihan 2',
+			layout: 'topology',
+			promptLabel: 'ACUAN',
+			stimulus: {
+				imageUrl: '/images/cfit3a/practice/subtest-4/p02-soal.svg',
+				alt: 'Acuan latihan 2 Subtest 4 CFIT 3A'
+			},
+			optionsMedia: {
+				imageUrl: '/images/cfit3a/practice/subtest-4/p02-jawaban.svg',
+				alt: 'Pilihan jawaban A sampai E latihan 2 Subtest 4 CFIT 3A'
+			},
+			correctKeys: ['B'],
+			explanation:
+				'Pada gambar acuan, titik berada di dalam segitiga sekaligus di bagian atas (cekungan dalam) garis lengkung. Hanya pada pilihan B garis lengkung memotong bagian dalam segitiga sehingga terbentuk ruang yang identik.'
+		}
+	]
+};
+
+export function getCfitPracticeItems(subtestId: number): CfitPracticeItemDto[] {
+	const list = CFIT_PRACTICE_ITEMS[subtestId] ?? [];
+	return list.map((item) => ({
+		...item,
+		stimulus: { ...item.stimulus },
+		optionsMedia: item.optionsMedia ? { ...item.optionsMedia } : undefined,
+		correctKeys: [...item.correctKeys]
+	}));
+}
+
 export const CFIT_SUBTEST_LAYOUTS: Record<number, CfitStimulusLayout> = {
 	0: 'series',
 	1: 'classification',
@@ -358,7 +509,7 @@ export function getCfitQuestionItem(subtestId: number, qIndex: number): CfitItem
 			subtestId,
 			questionIndex: qIndex,
 			layout,
-			promptLabel: `SOAL ${qNum} — PILIH 2 GAMBAR BERBEDA`,
+			promptLabel: `SOAL ${qNum}`,
 			stimulus: {
 				imageUrl: `${basePath}-soal.svg`,
 				alt: `Soal Subtest ${subNum} nomor ${qNum} (opsi A sampai E)`

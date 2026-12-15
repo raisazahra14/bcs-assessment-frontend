@@ -121,7 +121,7 @@
 	{:else if layout === 'classification'}
 		<div class="space-y-2">
 			<p class="text-[10px] font-extrabold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-				{promptLabel ?? 'PILIH 2 GAMBAR BERBEDA'} ({optionRangeLabel || 'A–E'})
+				{promptLabel ?? 'SOAL'} ({optionRangeLabel || 'A–E'})
 			</p>
 			<div>
 				<div class={plateClass(stimulus)}>

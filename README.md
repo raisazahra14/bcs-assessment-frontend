@@ -21,7 +21,7 @@ Portal asesmen psikotes digital **PT Buana Centra Swakarsa (BCS)**
 - `/tes/papi` — **Personality / PAPI Kostick** (90 pasang pernyataan forced-choice + drawer navigator 90 nomor + shortcut keyboard; tanpa batas waktu)
 - `/tes/cfit` — **Cognitive / CFIT Skala 3A** (4 Subtes berurutan: Deret, Klasifikasi pilih-2 dengan indikator status lengkap/sebagian, Matriks Pola, Topologi Titik — 50 puzzle + contoh pemanasan terpisah; perpindahan subtes otomatis di latar belakang)
 - `/tes/tiu` — **Cognitive / TIU 5** (Contoh pemanasan terpisah + 30 soal analogi gambar + grid 30 nomor + dukungan `VisualStimulus` SVG/imageUrl; timer berjalan tersembunyi di latar belakang)
-- `/tes/tbc` — **Tes Bidang & Kompetensi (TBC\*, kode T005)** (10 soal kompetensi operasional logistik, WMS, dan K3/HSE; timer berjalan tersembunyi di latar belakang)
+- `/tes/tbc` — **Tes Bidang & Kompetensi (TBC\*, kode T005 — Opsional/Tambahan)** (10 soal kompetensi operasional logistik, WMS, dan K3/HSE; timer berjalan tersembunyi di latar belakang)
 
 ## Arsitektur & Kesiapan Backend
 
@@ -54,3 +54,16 @@ npm test
 # Build produksi
 npm run build
 ```
+
+## Beralih ke Backend Produksi
+
+Saat backend produksi sudah siap, **tidak ada komponen UI maupun routing frontend yang perlu diubah**. Cukup atur environment variable berikut:
+
+1. **Build-time (`VITE_*`)** — dibaca saat `npm run build` (atau `ARG` di [`Dockerfile`](./Dockerfile)):
+   - `VITE_USE_MOCK_API=false` — menonaktifkan mock API lokal dan menghapus data demo dari bundle produksi.
+   - `VITE_API_BASE_URL=<URL backend produksi>` — diisi jika browser mengakses backend secara langsung; **kosongkan** jika seluruh panggilan `/api/*` diproxy melalui server SvelteKit.
+   - `VITE_CAPTCHA_PROVIDER=server` (atau `turnstile` disertai `VITE_TURNSTILE_SITE_KEY`).
+2. **Runtime (`adapter-node` / `src/hooks.server.ts`)** — dibaca saat server Node berjalan:
+   - `BACKEND_API_URL=<URL backend produksi>` — target proxy `/api/*` dan validasi sesi SSR (`/api/auth/session`) ketika `VITE_API_BASE_URL` dikosongkan.
+   - `SESSION_COOKIE_NAME=bcs_session` — nama cookie sesi HTTP-only dari backend.
+   - `ORIGIN` *(opsional)* — URL origin publik bila berjalan di balik reverse proxy/load balancer.

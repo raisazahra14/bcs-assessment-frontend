@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { parseSafeSvg } from '$lib/utils/svgSanitizer';
 import {
 	CFIT_GUIDE_EXAMPLES,
+	CFIT_PRACTICE_ITEMS,
 	CFIT_SUBTEST_LAYOUTS,
 	CFIT_SUBTESTS,
 	getCfitExample,
 	getCfitGuideExample,
+	getCfitPracticeItems,
 	getCfitPuzzle,
 	getCfitQuestionItem
 } from './cfit';
@@ -135,5 +137,37 @@ describe('CFIT puzzle bank integrity', () => {
 			}
 		}
 		expect(totalCount).toBe(50);
+	});
+
+	it('defines 7 interactive CFIT 3A practice items across all 4 subtests with verified keys and explanations', () => {
+		const expectedCounts: Record<number, number> = { 0: 2, 1: 1, 2: 2, 3: 2 };
+		expect(Object.keys(CFIT_PRACTICE_ITEMS)).toHaveLength(4);
+
+		let totalPractices = 0;
+		for (const sub of CFIT_SUBTESTS) {
+			const list = getCfitPracticeItems(sub.id);
+			expect(list).toHaveLength(expectedCounts[sub.id]);
+			for (const p of list) {
+				totalPractices += 1;
+				expect(p.subtestId).toBe(sub.id);
+				expect(p.layout).toBe(CFIT_SUBTEST_LAYOUTS[sub.id]);
+				expect(p.correctKeys).toHaveLength(sub.multiPick);
+				for (const key of p.correctKeys) {
+					expect(sub.optionKeys).toContain(key);
+				}
+				expect(p.explanation.trim().length).toBeGreaterThan(0);
+				expect(p.stimulus.imageUrl).toMatch(
+					/^\/images\/cfit3a\/practice\/subtest-[1-4]\/p\d{2}-soal\.svg$/
+				);
+				if (sub.id === 1) {
+					expect(p.optionsMedia).toBeUndefined();
+				} else {
+					expect(p.optionsMedia?.imageUrl).toMatch(
+						/^\/images\/cfit3a\/practice\/subtest-[1-4]\/p\d{2}-jawaban\.svg$/
+					);
+				}
+			}
+		}
+		expect(totalPractices).toBe(7);
 	});
 });

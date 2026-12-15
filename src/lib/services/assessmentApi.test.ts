@@ -6,6 +6,11 @@ describe('assessmentApi backend-ready adapter', () => {
 		const cfit = await assessmentApi.getCfitPackage();
 		expect(Object.keys(cfit.items)).toHaveLength(50);
 		expect(Object.keys(cfit.examples)).toHaveLength(4);
+		expect(cfit.practices).toBeDefined();
+		expect(Object.keys(cfit.practices!)).toHaveLength(4);
+		for (const sub of cfit.subtests) {
+			expect((cfit.practices![sub.id] ?? []).length).toBeGreaterThanOrEqual(1);
+		}
 		for (const example of Object.values(cfit.examples)) {
 			expect(example.stimulus.svg).toBeTruthy();
 			expect(example.answerHint).toBeTruthy();
@@ -23,6 +28,8 @@ describe('assessmentApi backend-ready adapter', () => {
 		const tiu = await assessmentApi.getTiuPackage();
 		expect(tiu.example.answerHint).toBeTruthy();
 		expect(tiu.example.correctKey).toBe('B');
+		expect(tiu.example.stimuli[0].imageUrl).toBe('/images/tiu5/practice/example/s1.svg');
+		expect(tiu.practices).toHaveLength(2);
 		expect(tiu.items).toHaveLength(30);
 		for (const item of tiu.items) {
 			expect('correctKey' in item).toBe(false);
@@ -96,8 +103,8 @@ describe('assessmentApi backend-ready adapter', () => {
 			participantType: 'kandidat-magang',
 			username: 'nadia.putri@kampus.ac.id',
 			candidateName: 'Nadia Putri',
-			candidateCode: 'BCS-MGG-2026-019',
-			profile: { 'Nama Lengkap': 'Nadia Putri' },
+			candidateCode: 'REC02001',
+			profile: { Nama: 'Nadia Putri' },
 			completedTests: ['kraepelin', 'papi', 'cfit'],
 			testAnswers: {}
 		});

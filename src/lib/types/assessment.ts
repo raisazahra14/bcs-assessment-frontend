@@ -1,5 +1,24 @@
 export type ParticipantType = 'karyawan' | 'kandidat-karyawan' | 'kandidat-magang';
 
+export type EmployeePurposeCode =
+	| 'EMP-01'
+	| 'EMP-02'
+	| 'EMP-03'
+	| 'EMP-04'
+	| 'EMP-05'
+	| 'EMP-06'
+	| 'EMP-07';
+
+export type RecruitmentPurposeCode = 'REC-01' | 'REC-02' | 'REC-03';
+
+export type AssessmentPurposeCode = EmployeePurposeCode | RecruitmentPurposeCode;
+
+export interface AssessmentPurposeOption {
+	code: AssessmentPurposeCode;
+	label: string;
+	category: 'employee' | 'recruitment';
+}
+
 export type TestId = 'kraepelin' | 'papi' | 'cfit' | 'tiu' | 'tbc';
 
 export interface ParticipantProfileField {
@@ -7,12 +26,14 @@ export interface ParticipantProfileField {
 	value: string;
 	type: 'text' | 'email' | 'tel' | 'select';
 	options?: string[];
+	readonly?: boolean;
 }
 
 export interface TestModuleMeta {
 	id: TestId;
 	code?: string;
 	version?: string;
+	status?: 'Active' | 'Optional';
 	name: string;
 	shortName: string;
 	duration: string;
@@ -29,6 +50,7 @@ export interface ParticipantConfig {
 	label: string;
 	shortLabel: string;
 	code: string;
+	purposeCode?: AssessmentPurposeCode;
 	roleDescription: string;
 	fields: ParticipantProfileField[];
 	tests: TestModuleMeta[];
@@ -123,6 +145,19 @@ export interface CfitExampleDto {
 	answerHint: string;
 }
 
+export interface CfitPracticeItemDto {
+	id: string;
+	subtestId: number;
+	practiceIndex: number;
+	title: string;
+	stimulus: VisualMedia;
+	optionsMedia?: VisualMedia;
+	layout?: CfitStimulusLayout;
+	promptLabel?: string;
+	correctKeys: string[];
+	explanation: string;
+}
+
 export interface ServerTimerMeta {
 	serverNow?: string;
 	expiresAt?: string;
@@ -131,6 +166,7 @@ export interface ServerTimerMeta {
 export interface CfitPackageDto extends ServerTimerMeta {
 	subtests: CfitSubtestConfig[];
 	examples: Record<number, CfitExampleDto>;
+	practices?: Record<number, CfitPracticeItemDto[]>;
 	items: Record<string, CfitItemDto>;
 	subtestExpiresAt?: (string | null)[];
 }
@@ -150,10 +186,19 @@ export interface TiuExampleDto extends TiuItemDto {
 	answerHint: string;
 }
 
+export interface TiuPracticeItemDto extends TiuItemDto {
+	id: string;
+	practiceIndex: number;
+	title: string;
+	correctKey: 'A' | 'B' | 'C' | 'D' | 'E';
+	explanation: string;
+}
+
 export interface TiuPackageDto extends ServerTimerMeta {
 	durationSeconds: number;
 	totalQuestions: number;
 	example: TiuExampleDto;
+	practices?: TiuPracticeItemDto[];
 	items: TiuItemDto[];
 }
 
@@ -191,6 +236,15 @@ export interface CaptchaChallengeDto {
 	mode: 'server' | 'turnstile' | 'mock';
 }
 
+export interface SessionExpiredNotice {
+	username: string;
+	participantType: ParticipantType;
+	message: string;
+	locked: boolean;
+	remainingSessions: number;
+	expiredAt: string;
+}
+
 export interface ParticipantSessionDto {
 	username: string;
 	participantType: ParticipantType;
@@ -198,6 +252,7 @@ export interface ParticipantSessionDto {
 	progress?: Partial<Record<TestId, TestProgressRecord>>;
 	submission?: SubmissionRecord | null;
 	serverNow?: string;
+	sessionExpiresAt?: string;
 }
 
 export interface LoginRequest {
@@ -217,6 +272,7 @@ export interface LoginResponse {
 	progress?: Partial<Record<TestId, TestProgressRecord>>;
 	submission?: SubmissionRecord | null;
 	serverNow?: string;
+	sessionExpiresAt?: string;
 }
 
 export interface TestSubmissionPayload {
