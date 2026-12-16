@@ -43,6 +43,21 @@ describe('sessionPolicy (2-hour total session & participant quotas)', () => {
 		}
 	});
 
+	it('allows candidate normal logout & re-login when session has not expired', () => {
+		const type = 'kandidat-karyawan' as const;
+		const started = recordSessionStart(undefined, type);
+		expect(started.usedSessions).toBe(1);
+		expect(started.expiredCount).toBe(0);
+		expect(started.locked).toBe(false);
+		expect(canStartNewSession(started, type)).toBe(true);
+
+		const reLoggedIn = recordSessionStart(started, type);
+		expect(reLoggedIn.usedSessions).toBe(1);
+		expect(reLoggedIn.expiredCount).toBe(0);
+		expect(reLoggedIn.locked).toBe(false);
+		expect(canStartNewSession(reLoggedIn, type)).toBe(true);
+	});
+
 	it('allows karyawan internal up to 3 total sessions (1 initial + 2 re-logins) before locking', () => {
 		const type = 'karyawan' as const;
 

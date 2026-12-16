@@ -364,6 +364,7 @@ class AssessmentStore {
 		username: string,
 		type?: ParticipantType
 	): { allowed: boolean; message?: string } {
+		if (!USE_MOCK_API) return { allowed: true };
 		const accountKey = normalizeSessionAccountKey(username);
 		if (!accountKey) return { allowed: true };
 		const record = this.sessionQuotasByAccount[accountKey];
@@ -529,6 +530,12 @@ class AssessmentStore {
 				...this.profileOverrides,
 				[type]: {}
 			};
+			const accountKey = normalizeSessionAccountKey(this.username);
+			if (accountKey && this.sessionQuotasByAccount[accountKey]) {
+				const nextQuotas = { ...this.sessionQuotasByAccount };
+				delete nextQuotas[accountKey];
+				this.sessionQuotasByAccount = nextQuotas;
+			}
 		}
 		this.clearSession();
 		if (browser) {

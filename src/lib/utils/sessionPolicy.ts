@@ -40,7 +40,7 @@ export function canStartNewSession(
 ): boolean {
 	if (!record) return true;
 	if (record.locked) return false;
-	return record.usedSessions < getMaxSessionsForParticipant(type);
+	return record.expiredCount < getMaxSessionsForParticipant(type);
 }
 
 export function recordSessionStart(
@@ -48,11 +48,12 @@ export function recordSessionStart(
 	type: ParticipantType
 ): AccountSessionQuotaRecord {
 	const max = getMaxSessionsForParticipant(type);
-	const usedSessions = Math.min(max, (prev?.usedSessions ?? 0) + 1);
+	const expiredCount = prev?.expiredCount ?? 0;
+	const usedSessions = Math.min(max, expiredCount + 1);
 	return {
 		participantType: type,
 		usedSessions,
-		expiredCount: prev?.expiredCount ?? 0,
+		expiredCount,
 		locked: prev?.locked ?? false,
 		lastExpiredAt: prev?.lastExpiredAt
 	};
