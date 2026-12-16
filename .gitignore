@@ -6,10 +6,8 @@ build
 !.env.example
 .DS_Store
 
-# Confidential CFIT 3A & TIU 5 source & question assets (served from private backend storage in production)
+# Local-only raw PNG source folders & duplicate backend export bundle (keep web SVGs under static/images/ tracked)
 /cfit3A/
 /soal test cfit/
-/static/images/cfit3a/questions/
 /TIU 5/
-/static/images/tiu5/questions/
 /private-backend-assets/
