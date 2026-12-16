@@ -155,7 +155,27 @@
 					stage = 'completed';
 					return;
 				}
-				if (parsed.stage === 'running' || parsed.stage === 'practice') {
+				if (parsed.stage === 'practice') {
+					const now = assessment.getAuthoritativeNow();
+					while (
+						activeSubtest < loaded.subtests.length &&
+						subtestEndsAt[activeSubtest] !== null &&
+						subtestEndsAt[activeSubtest]! <= now
+					) {
+						lockedSubtests[activeSubtest] = true;
+						if (activeSubtest < loaded.subtests.length - 1) {
+							activeSubtest += 1;
+							activeQ = 0;
+						} else {
+							finishTest();
+							return;
+						}
+					}
+					stage = 'practice';
+					persistAutosave();
+					return;
+				}
+				if (parsed.stage === 'running') {
 					const now = assessment.getAuthoritativeNow();
 					let advancedByTimeout = false;
 					while (
@@ -173,21 +193,13 @@
 							return;
 						}
 					}
-					if (
-						(parsed.stage === 'practice' || advancedByTimeout) &&
-						subtestEndsAt[activeSubtest] === null
-					) {
+					if (advancedByTimeout) {
 						stage = 'practice';
 						persistAutosave();
 						return;
 					}
-					if (parsed.stage === 'running' || subtestEndsAt[activeSubtest] !== null) {
-						syncSubtestClock(activeSubtest);
-						stage = 'running';
-						persistAutosave();
-						return;
-					}
-					stage = 'practice';
+					syncSubtestClock(activeSubtest);
+					stage = 'running';
 					persistAutosave();
 					return;
 				}
@@ -299,10 +311,6 @@
 				return;
 			}
 		}
-		if (subtestEndsAt[activeSubtest] !== null) {
-			startActiveSubtest();
-			return;
-		}
 		activeQ = 0;
 		stage = 'practice';
 		persistAutosave();
@@ -336,16 +344,7 @@
 		if (activeSubtest < subtests.length - 1) {
 			activeSubtest += 1;
 			activeQ = 0;
-			if (subtestEndsAt[activeSubtest] !== null) {
-				const rem = syncSubtestClock(activeSubtest);
-				if (rem <= 0) {
-					handleSubtestTimeout();
-					return;
-				}
-				stage = 'running';
-			} else {
-				stage = 'practice';
-			}
+			stage = 'practice';
 			persistAutosave();
 			scrollToTop();
 		} else {

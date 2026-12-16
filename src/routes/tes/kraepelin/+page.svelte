@@ -33,10 +33,12 @@
 	let answers = $state<Record<string, string>>({});
 
 	// Sliding queue state (active column always positioned in center slot: Review - Aktif - Next)
+	let viewportEl = $state<HTMLElement | null>(null);
 	let activeColIndex = $state(0);
 	let furthestColIndex = $state(0);
 	let activeRow = $state(0);
 	let colRemainingMs = $state<number[]>([]);
+	let colDeadlines = $state<(number | null)[]>([]);
 	let lockedCols = $state<boolean[]>([]);
 
 	// Non-reactive wall-clock tracking to avoid timer drift
@@ -58,12 +60,9 @@
 	const isReviewingEarlier = $derived(
 		activeColIndex < furthestColIndex && !lockedCols[activeColIndex]
 	);
-	const prevUnlockedCol = $derived.by(() => {
-		for (let i = activeColIndex - 1; i >= 0; i--) {
-			if (!lockedCols[i]) return i;
-		}
-		return null;
-	});
+	const prevUnlockedCol = $derived(
+		activeColIndex > 0 && !lockedCols[activeColIndex - 1] ? activeColIndex - 1 : null
+	);
 
 	const totalAnswered = $derived(Object.keys(answers).length);
 	const touchedColsCount = $derived(
@@ -96,6 +95,7 @@
 				stage: Stage;
 				answers: Record<string, string>;
 				colRemainingMs: number[];
+				colDeadlines?: (number | null)[];
 				lockedCols: boolean[];
 				activeColIndex: number;
 				furthestColIndex: number;
@@ -103,6 +103,7 @@
 			}>(assessment.getAutosaveKey('kraepelin'));
 
 			colRemainingMs = Array.from({ length: loaded.totalCols }, () => loaded.secondsPerCol * 1000);
+			colDeadlines = Array.from({ length: loaded.totalCols }, () => null);
 			lockedCols = Array.from({ length: loaded.totalCols }, () => false);
 			activeRow = loaded.rowsPerCol - 2;
 
@@ -118,6 +119,15 @@
 					colRemainingMs = parsed.colRemainingMs.map((n: number) =>
 						Math.max(0, Math.min(loaded.secondsPerCol * 1000, n))
 					);
+				}
+				if (
+					Array.isArray(parsed.colDeadlines) &&
+					parsed.colDeadlines.length === loaded.totalCols &&
+					parsed.colDeadlines.every(
+						(n: unknown) => n === null || (typeof n === 'number' && Number.isFinite(n))
+					)
+				) {
+					colDeadlines = parsed.colDeadlines;
 				}
 				if (
 					Array.isArray(parsed.lockedCols) &&
@@ -159,6 +169,12 @@
 						finishTest();
 						return;
 					}
+					for (let i = 0; i < loaded.totalCols; i++) {
+						if (colDeadlines[i] !== null && colDeadlines[i]! <= now) {
+							colRemainingMs[i] = 0;
+							lockedCols[i] = true;
+						}
+					}
 					while (activeColEndsAt !== null && activeColEndsAt <= now) {
 						const expiredAt = activeColEndsAt;
 						colRemainingMs[activeColIndex] = 0;
@@ -167,7 +183,10 @@
 						if (nextIdx !== null) {
 							activeColIndex = nextIdx;
 							furthestColIndex = Math.max(furthestColIndex, nextIdx);
-							activeColEndsAt = expiredAt + colRemainingMs[nextIdx];
+							if (colDeadlines[nextIdx] === null) {
+								colDeadlines[nextIdx] = expiredAt + colRemainingMs[nextIdx];
+							}
+							activeColEndsAt = colDeadlines[nextIdx];
 						} else {
 							activeColEndsAt = null;
 							finishTest();
@@ -183,12 +202,18 @@
 						}
 						activeColIndex = nextIdx;
 						furthestColIndex = Math.max(furthestColIndex, nextIdx);
-						activeColEndsAt = now + colRemainingMs[nextIdx];
-					} else if (activeColEndsAt === null) {
-						activeColEndsAt = now + colRemainingMs[activeColIndex];
+						if (colDeadlines[nextIdx] === null) {
+							colDeadlines[nextIdx] = now + colRemainingMs[nextIdx];
+						}
+						activeColEndsAt = colDeadlines[nextIdx];
+					} else {
+						if (colDeadlines[activeColIndex] === null) {
+							colDeadlines[activeColIndex] = activeColEndsAt ?? now + colRemainingMs[activeColIndex];
+						}
+						activeColEndsAt = colDeadlines[activeColIndex];
 					}
 
-					const rem = Math.max(0, activeColEndsAt - now);
+					const rem = Math.max(0, activeColEndsAt! - now);
 					colRemainingMs[activeColIndex] = rem;
 					colBaseRemainingMs = rem;
 					colStartedAt = now;
@@ -227,6 +252,21 @@
 				finishTest();
 				return;
 			}
+			let lockedAnyBackground = false;
+			for (let i = 0; i < totalCols; i++) {
+				if (!lockedCols[i] && colDeadlines[i] !== null && now >= colDeadlines[i]!) {
+					if (i === activeColIndex) {
+						handleColumnTimeout();
+						return;
+					}
+					colRemainingMs[i] = 0;
+					lockedCols[i] = true;
+					lockedAnyBackground = true;
+				}
+			}
+			if (lockedAnyBackground) {
+				persistAutosave();
+			}
 			if (now - colStartedAt >= colBaseRemainingMs) {
 				handleColumnTimeout();
 			}
@@ -239,13 +279,22 @@
 		return attachBeforeUnloadGuard(() => stage === 'running');
 	});
 
-	// Auto-scroll active pair cell smoothly into view on column/row transitions
+	// Auto-scroll active pair cell smoothly into view vertically (never shift horizontal viewport)
 	$effect(() => {
-		if (stage !== 'running' || typeof document === 'undefined') return;
+		if (stage !== 'running' || typeof document === 'undefined' || typeof window === 'undefined') return;
 		const col = activeColIndex;
 		const row = activeRow;
+		if (viewportEl && viewportEl.scrollLeft !== 0) {
+			viewportEl.scrollLeft = 0;
+		}
 		const el = document.querySelector<HTMLElement>(`[data-kraepelin-cell="${col}-${row}"]`);
-		el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+		if (!el) return;
+		const rect = el.getBoundingClientRect();
+		const targetTop = Math.max(
+			0,
+			window.scrollY + rect.top - window.innerHeight / 2 + rect.height / 2
+		);
+		window.scrollTo({ top: targetTop, behavior: 'smooth' });
 	});
 
 	// Keyboard input listener during running stage
@@ -303,10 +352,12 @@
 	}
 
 	function snapshotCurrentColTime(): number {
-		const remaining = Math.max(
-			0,
-			colBaseRemainingMs - (assessment.getAuthoritativeNow() - colStartedAt)
-		);
+		const now = assessment.getAuthoritativeNow();
+		const deadline = colDeadlines[activeColIndex];
+		const remaining =
+			deadline !== null
+				? Math.max(0, deadline - now)
+				: Math.max(0, colBaseRemainingMs - (now - colStartedAt));
 		colRemainingMs[activeColIndex] = remaining;
 		activeColEndsAt = null;
 		if (remaining <= 0) {
@@ -322,6 +373,7 @@
 			furthestColIndex,
 			activeRow,
 			colRemainingMs: [...colRemainingMs],
+			colDeadlines: [...colDeadlines],
 			lockedCols: [...lockedCols],
 			activeColEndsAt,
 			answers,
@@ -334,14 +386,31 @@
 		options?: { row?: number; isAutoTimeout?: boolean }
 	) {
 		if (targetIdx < 0 || targetIdx >= totalCols || lockedCols[targetIdx]) return;
+		const now = assessment.getAuthoritativeNow();
+		if (colDeadlines[targetIdx] === null) {
+			colDeadlines[targetIdx] = now + colRemainingMs[targetIdx];
+		}
+		const rem = Math.max(0, colDeadlines[targetIdx]! - now);
+		if (rem <= 0) {
+			colRemainingMs[targetIdx] = 0;
+			lockedCols[targetIdx] = true;
+			const nextIdx = findNextUnlockedCol(targetIdx);
+			if (nextIdx !== null) {
+				switchToCol(nextIdx, options);
+			} else {
+				finishTest();
+			}
+			return;
+		}
 		activeColIndex = targetIdx;
 		if (targetIdx > furthestColIndex) {
 			furthestColIndex = targetIdx;
 		}
 		activeRow = options?.row ?? getResumeRow(targetIdx);
-		colBaseRemainingMs = colRemainingMs[targetIdx];
-		colStartedAt = assessment.getAuthoritativeNow();
-		activeColEndsAt = colStartedAt + colBaseRemainingMs;
+		colRemainingMs[targetIdx] = rem;
+		colBaseRemainingMs = rem;
+		colStartedAt = now;
+		activeColEndsAt = colDeadlines[targetIdx]!;
 		triggerArrivalPulse(targetIdx);
 
 		if (options?.isAutoTimeout) {
@@ -360,6 +429,9 @@
 		if (stage !== 'running') return;
 		colRemainingMs[activeColIndex] = 0;
 		lockedCols[activeColIndex] = true;
+		if (colDeadlines[activeColIndex] === null) {
+			colDeadlines[activeColIndex] = assessment.getAuthoritativeNow();
+		}
 		activeColEndsAt = null;
 		const expiredNum = activeColIndex + 1;
 		const nextIdx = findNextUnlockedCol(activeColIndex);
@@ -385,6 +457,7 @@
 				activeColIndex = 0;
 				furthestColIndex = 0;
 				colRemainingMs = Array.from({ length: totalCols }, () => secondsPerCol * 1000);
+				colDeadlines = Array.from({ length: totalCols }, () => null);
 				lockedCols = Array.from({ length: totalCols }, () => false);
 			}
 		}
@@ -396,10 +469,32 @@
 			finishTest();
 			return;
 		}
+		if (colDeadlines[activeColIndex] === null) {
+			colDeadlines[activeColIndex] = now + colRemainingMs[activeColIndex];
+		}
+		let rem = Math.max(0, colDeadlines[activeColIndex]! - now);
+		while (rem <= 0) {
+			colRemainingMs[activeColIndex] = 0;
+			lockedCols[activeColIndex] = true;
+			const nextIdx = findNextUnlockedCol(activeColIndex);
+			if (nextIdx === null) {
+				finishTest();
+				return;
+			}
+			activeColIndex = nextIdx;
+			if (activeColIndex > furthestColIndex) {
+				furthestColIndex = activeColIndex;
+			}
+			if (colDeadlines[activeColIndex] === null) {
+				colDeadlines[activeColIndex] = now + colRemainingMs[activeColIndex];
+			}
+			rem = Math.max(0, colDeadlines[activeColIndex]! - now);
+		}
 		activeRow = getResumeRow(activeColIndex);
-		colBaseRemainingMs = colRemainingMs[activeColIndex];
+		colRemainingMs[activeColIndex] = rem;
+		colBaseRemainingMs = rem;
 		colStartedAt = now;
-		activeColEndsAt = colStartedAt + colBaseRemainingMs;
+		activeColEndsAt = colDeadlines[activeColIndex]!;
 		stage = 'running';
 		assessment.setTestProgress('kraepelin', {
 			status: 'in_progress',
@@ -498,6 +593,7 @@
 
 	function handleNextSession() {
 		if (stage !== 'running') return;
+		const now = assessment.getAuthoritativeNow();
 		snapshotCurrentColTime();
 		let target: number | null = null;
 		for (let i = activeColIndex + colsPerSession; i < totalCols; i++) {
@@ -510,8 +606,18 @@
 			target = findNextUnlockedCol(activeColIndex);
 		}
 		if (target !== null) {
+			for (let i = 0; i < target; i++) {
+				lockedCols[i] = true;
+				colRemainingMs[i] = 0;
+				if (colDeadlines[i] === null) colDeadlines[i] = now;
+			}
 			switchToCol(target);
 		} else {
+			for (let i = 0; i < totalCols; i++) {
+				lockedCols[i] = true;
+				colRemainingMs[i] = 0;
+				if (colDeadlines[i] === null) colDeadlines[i] = now;
+			}
 			finishTest();
 		}
 	}
@@ -767,7 +873,7 @@
 				aria-label="Lembar soal Performance antrean 3 kolom"
 				class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-2xl sm:rounded-3xl p-2 sm:p-4 md:p-6 shadow-sm"
 			>
-				<div class="kraepelin-viewport overflow-hidden -mx-1 px-1 py-1">
+				<div bind:this={viewportEl} class="kraepelin-viewport -mx-1 px-1 py-1">
 					<div class="kraepelin-track" style:--active-col={activeColIndex}>
 						<!-- 1 leading placeholder so Column 1 starts centered in slot 2: [Review kosong] - [Aktif] - [Next] -->
 						<div
@@ -1058,6 +1164,8 @@
 		--visible-cols: 3;
 		--col-gap: 0.375rem;
 		--cell-h: 1.625rem;
+		overflow-x: clip;
+		overflow-y: visible;
 	}
 
 	@media (min-width: 640px) {

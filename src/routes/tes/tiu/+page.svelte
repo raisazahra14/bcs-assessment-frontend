@@ -40,6 +40,13 @@
 	const totalQuestions = $derived(items.length || pkg?.totalQuestions || 0);
 	const currentQ = $derived(items[activeIndex]);
 	const answeredCount = $derived(Object.keys(answers).length);
+	const firstUnansweredIndex = $derived.by(() => {
+		for (let i = 0; i < totalQuestions; i++) {
+			if (!answers[i]) return i;
+		}
+		return null;
+	});
+	const isAllAnswered = $derived(firstUnansweredIndex === null);
 
 	async function loadTiu() {
 		loading = true;
@@ -70,27 +77,25 @@
 					stage = 'completed';
 					return;
 				}
-				if (parsed.stage === 'running' || parsed.stage === 'practice') {
-					if (parsed.stage === 'practice' && endsAt === null && !loaded.expiresAt) {
-						stage = 'practice';
+				if (parsed.stage === 'practice') {
+					stage = 'practice';
+					persistAutosave();
+					return;
+				}
+				if (parsed.stage === 'running') {
+					endsAt = resolveAuthoritativeDeadline({
+						expiresAt: loaded.expiresAt,
+						durationSeconds: loaded.durationSeconds,
+						clockOffsetMs: assessment.serverClockOffsetMs,
+						existingDeadline: endsAt
+					});
+					if (computeRemainingSeconds(endsAt, assessment.getAuthoritativeNow()) <= 0) {
+						finishTest();
+					} else {
+						stage = 'running';
 						persistAutosave();
-						return;
 					}
-					if (parsed.stage === 'running' || endsAt !== null || loaded.expiresAt) {
-						endsAt = resolveAuthoritativeDeadline({
-							expiresAt: loaded.expiresAt,
-							durationSeconds: loaded.durationSeconds,
-							clockOffsetMs: assessment.serverClockOffsetMs,
-							existingDeadline: endsAt
-						});
-						if (computeRemainingSeconds(endsAt, assessment.getAuthoritativeNow()) <= 0) {
-							finishTest();
-						} else {
-							stage = 'running';
-							persistAutosave();
-						}
-						return;
-					}
+					return;
 				}
 			}
 			if (assessment.isTestCompleted('tiu')) {
@@ -604,6 +609,15 @@
 							>
 								<span>Berikutnya</span>
 								<span class="material-symbols-outlined text-base">arrow_forward</span>
+							</button>
+						{:else if !isAllAnswered && firstUnansweredIndex !== null}
+							<button
+								type="button"
+								onclick={() => goToQuestion(firstUnansweredIndex)}
+								class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-white text-[11px] sm:text-xs font-bold shadow-md transition-all cursor-pointer"
+							>
+								<span class="material-symbols-outlined text-base">edit_note</span>
+								<span>Lengkapi Soal Belum Dijawab</span>
 							</button>
 						{:else}
 							<button

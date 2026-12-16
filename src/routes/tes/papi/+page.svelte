@@ -31,6 +31,13 @@
 	const currentQ = $derived(questions[currentIndex]);
 	const answeredCount = $derived(Object.keys(selectedAnswers).length);
 	const unansweredCount = $derived(questions.length - answeredCount);
+	const firstUnansweredIndex = $derived.by(() => {
+		for (let i = 0; i < questions.length; i++) {
+			if (!selectedAnswers[questions[i].num]) return i;
+		}
+		return null;
+	});
+	const isAllAnswered = $derived(firstUnansweredIndex === null);
 	const progressPct = $derived(
 		questions.length > 0 ? Math.round((answeredCount / questions.length) * 100) : 0
 	);
@@ -164,6 +171,8 @@
 	function handleNext() {
 		if (currentIndex < questions.length - 1) {
 			goToQuestion(currentIndex + 1);
+		} else if (firstUnansweredIndex !== null) {
+			goToQuestion(firstUnansweredIndex);
 		} else {
 			confirmFinishOpen = true;
 		}
@@ -390,12 +399,19 @@
 					<button
 						type="button"
 						onclick={handleNext}
-						class="inline-flex items-center gap-1.5 px-4 sm:px-6 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-[11px] sm:text-xs font-black shadow-md transition-all cursor-pointer"
+						class="inline-flex items-center gap-1.5 px-4 sm:px-6 py-2.5 rounded-2xl text-white text-[11px] sm:text-xs font-black shadow-md transition-all cursor-pointer {currentIndex === questions.length - 1 && !isAllAnswered
+							? 'bg-amber-500 hover:bg-amber-400'
+							: 'bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500'}"
 					>
-						<span>{currentIndex === questions.length - 1 ? 'Selesaikan Tes' : 'Selanjutnya'}</span>
-						<span class="material-symbols-outlined text-base">
-							{currentIndex === questions.length - 1 ? 'check_circle' : 'arrow_forward'}
-						</span>
+						{#if currentIndex === questions.length - 1 && !isAllAnswered}
+							<span class="material-symbols-outlined text-base">edit_note</span>
+							<span>Lengkapi Soal Belum Dijawab</span>
+						{:else}
+							<span>{currentIndex === questions.length - 1 ? 'Selesaikan Tes' : 'Selanjutnya'}</span>
+							<span class="material-symbols-outlined text-base">
+								{currentIndex === questions.length - 1 ? 'check_circle' : 'arrow_forward'}
+							</span>
+						{/if}
 					</button>
 				</div>
 			</section>

@@ -27,6 +27,7 @@
 
 	let showLogoutModal = $state(false);
 	let logoutDialogEl = $state<HTMLElement | null>(null);
+	let lastHydratedServerSession: typeof data.serverSession = null;
 
 	const isPanduanPage = $derived(page.url.pathname === '/panduan');
 	const isLoginPage = $derived(page.url.pathname === '/login');
@@ -46,7 +47,12 @@
 
 	$effect(() => {
 		if (!browser) return;
-		if (data.serverSession && !assessment.sessionHydrated) {
+		if (!data.serverSession) {
+			lastHydratedServerSession = null;
+			return;
+		}
+		if (data.serverSession !== lastHydratedServerSession && !assessment.sessionHydrated) {
+			lastHydratedServerSession = data.serverSession;
 			assessment.hydrateSession(data.serverSession);
 		}
 	});
@@ -116,7 +122,7 @@
 		if (notice) {
 			showLogoutModal = false;
 			void assessmentApi.logout().catch(() => {});
-			goto('/login', { replaceState: true });
+			void goto('/login', { replaceState: true, invalidateAll: true });
 		}
 	}
 
@@ -162,7 +168,7 @@
 			// Ignore expired session or transient network errors during logout
 		} finally {
 			assessment.logout();
-			goto('/panduan', { replaceState: true });
+			await goto('/panduan', { replaceState: true, invalidateAll: true });
 		}
 	}
 </script>

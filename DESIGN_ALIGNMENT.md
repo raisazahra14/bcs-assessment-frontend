@@ -33,7 +33,7 @@ Dokumen ini merangkum penyelarasan antara **prototype Google Stitch** (`bcs_care
 
 | Screen Prototype Stitch | Route SvelteKit Baru | Keterangan & Fitur |
 | --- | --- | --- |
-| `bcs_assessment_dashboard` | `/` | Hero banner, informasi profil per kategori peserta (`Employee`, `Recruitment — Karyawan`, `Recruitment — Magang / PKL`), Step 1 Verifikasi Data Diri (12–15 field sesuai matriks HR), Step 2 Paket Soal dinamis, Step 3 Scoring & Kirim Hasil + modal resi pengiriman. |
+| `bcs_assessment_dashboard` | `/` | Hero banner, informasi profil per kategori peserta (`Karyawan`, `Kandidat — Karyawan`, `Kandidat — Magang`), Step 1 Verifikasi Data Diri (8–10 field editable sesuai diagram peserta), Step 2 Paket Soal dinamis, Step 3 Scoring & Kirim Hasil + modal resi pengiriman. |
 | `bcs_assessment_panduan` + screenshot referensi panduan perangkat | `/panduan` | 2 tab (`PERINGATAN!` UU ITE & Hak Cipta, serta `Panduan Perangkat & Sistem`), kartu kesiapan OS/browser/akun, dan checkbox persetujuan sebelum lanjut. |
 | `bcs_assessment_login` | `/login` | Layout glassmorphic ala `bcs-academy-frontend/login`, Username, Password dengan toggle visibility, Captcha 6-digit + tombol refresh + validasi, dan tombol Isi Demo. |
 | `bcs_career_home` | *(Dihapus)* | Halaman karir dihapus sesuai ruang lingkup aplikasi asesmen; portal fokus pada alur asesmen peserta. |
@@ -41,4 +41,4 @@ Dokumen ini merangkum penyelarasan antara **prototype Google Stitch** (`bcs_care
 | `bcs_assessment_tes_cfit_3`, `soal_tes_cfit_3`, `tes_cfit_3_selesai` | `/tes/cfit` | Intro + 4 kartu petunjuk/contoh subtes, runner 4 subtes (`Test 1` 13 soal, `Test 2` 14 soal **pilih 2 jawaban**, `Test 3` 13 soal, `Test 4` 10 soal) dengan puzzle SVG deterministik, transisi otomatis antar subtes tanpa tampilan timer di UI, dan layar selesai. |
 | `bcs_assessment_kraepelin`, `soal_kraepelin`, `soal_kraepelin_3_kolom_sesi`, `kraepelin_selesai` | `/tes/kraepelin` | Intro ber-SVG + pemilih 2 mode: **3 Kolom / Sesi (17 sesi)** & **50 Kolom Penuh**, menggunakan 50×28 angka asli Item Bank Kraepelin, input keyboard `0–9` + Numpad layar + tombol `Hapus` (terbatas di kolom/sesi aktif) + Fullscreen tanpa timer terlihat di UI. |
 | `bcs_assessment_papi_kostick`, `soal_papi_kostick`, `papi_kostick_selesai` | `/tes/papi` | Intro ber-SVG + 90 pasang pernyataan PAPI Kostick asli dari Stitch, navigator 90 nomor, progress bar, `sessionStorage` autosave, timer latar belakang tersembunyi, dan layar selesai. |
-| Modul `TBC*` pada kategori `Recruitment — Karyawan` | `/tes/tbc` | 10 soal kompetensi operasional logistik BCS (Pelabuhan, WMS, HSE ISO 45001, Kepabeanan) sebagai modul opsional/tambahan (`T005`), timer latar belakang tersembunyi, dan layar selesai. |
+| Modul `TBC*` pada kategori `Kandidat — Karyawan` | `/tes/tbc` | 10 soal kompetensi operasional logistik BCS (Pelabuhan, WMS, HSE ISO 45001, Kepabeanan) sebagai modul opsional/tambahan (`T005`), timer latar belakang tersembunyi, dan layar selesai. |

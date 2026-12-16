@@ -31,6 +31,13 @@
 	const questions = $derived(pkg?.items ?? []);
 	const currentQ = $derived(questions[activeIndex]);
 	const answeredCount = $derived(Object.keys(answers).length);
+	const firstUnansweredIndex = $derived.by(() => {
+		for (let i = 0; i < questions.length; i++) {
+			if (!answers[questions[i].id]) return i;
+		}
+		return null;
+	});
+	const isAllAnswered = $derived(firstUnansweredIndex === null);
 
 	async function loadTbc() {
 		loading = true;
@@ -349,6 +356,15 @@
 							>
 								<span>Berikutnya</span>
 								<span class="material-symbols-outlined text-base">arrow_forward</span>
+							</button>
+						{:else if !isAllAnswered && firstUnansweredIndex !== null}
+							<button
+								type="button"
+								onclick={() => goToQuestion(firstUnansweredIndex)}
+								class="inline-flex items-center gap-1.5 px-3.5 sm:px-5 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-white text-[11px] sm:text-xs font-bold shadow-md transition-all cursor-pointer"
+							>
+								<span class="material-symbols-outlined text-base">edit_note</span>
+								<span>Lengkapi Soal Belum Dijawab</span>
 							</button>
 						{:else}
 							<button

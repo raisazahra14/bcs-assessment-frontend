@@ -12,6 +12,7 @@ describe('participants config & account resolution', () => {
 	it('resolves Magang/PKL codes and emails to kandidat-magang before generic kandidat check', () => {
 		expect(resolveParticipantTypeByAccount('kandidat.magang@email.com')).toBe('kandidat-magang');
 		expect(resolveParticipantTypeByAccount('nadia.putri@kampus.ac.id')).toBe('kandidat-magang');
+		expect(resolveParticipantTypeByAccount('BCS-MGG-2026-019')).toBe('kandidat-magang');
 		expect(resolveParticipantTypeByAccount('REC02001')).toBe('kandidat-magang');
 		expect(resolveParticipantTypeByAccount('REC03001')).toBe('kandidat-magang');
 		expect(resolveParticipantTypeByAccount('REC-02')).toBe('kandidat-magang');
@@ -22,6 +23,7 @@ describe('participants config & account resolution', () => {
 
 	it('resolves internal employee and recruitment karyawan accounts accurately', () => {
 		expect(resolveParticipantTypeByAccount('raka.pratama@bcs-logistics.co.id')).toBe('karyawan');
+		expect(resolveParticipantTypeByAccount('BCS-EMP-2026-112')).toBe('karyawan');
 		expect(resolveParticipantTypeByAccount('EMP01261201')).toBe('karyawan');
 		expect(resolveParticipantTypeByAccount('EMP02261201')).toBe('karyawan');
 		expect(resolveParticipantTypeByAccount('EMP07261201')).toBe('karyawan');
@@ -29,6 +31,7 @@ describe('participants config & account resolution', () => {
 		expect(resolveParticipantTypeByAccount('dimas.wijaya@email.com')).toBe('kandidat-karyawan');
 		expect(resolveParticipantTypeByAccount('raka.pratama@email.com')).toBe('kandidat-karyawan');
 		expect(resolveParticipantTypeByAccount('kandidat.ops@email.com')).toBe('kandidat-karyawan');
+		expect(resolveParticipantTypeByAccount('BCS-KND-2026-084')).toBe('kandidat-karyawan');
 		expect(resolveParticipantTypeByAccount('REC01001')).toBe('kandidat-karyawan');
 		expect(resolveParticipantTypeByAccount('REC-01')).toBe('kandidat-karyawan');
 	});
@@ -51,36 +54,45 @@ describe('participants config & account resolution', () => {
 		expect(ASSESSMENT_PURPOSES).toHaveLength(10);
 	});
 
-	it('aligns participant codes, Data Diri field sets, and readonly guards with HR SRS', () => {
-		expect(PARTICIPANT_CONFIGS.karyawan.code).toBe('EMP02261201');
-		expect(PARTICIPANT_CONFIGS.karyawan.purposeCode).toBe('EMP-02');
-		expect(PARTICIPANT_CONFIGS.karyawan.fields).toHaveLength(15);
-		expect(PARTICIPANT_CONFIGS.karyawan.fields.some((f) => f.label === 'Usia')).toBe(false);
+	it('aligns participant codes and Data Diri field sets with official participant diagram', () => {
+		expect(PARTICIPANT_CONFIGS.karyawan.code).toBe('BCS-EMP-2026-112');
+		expect(PARTICIPANT_CONFIGS.karyawan.fields.map((f) => f.label)).toEqual([
+			'Nama Lengkap',
+			'NIK',
+			'Title / Jabatan',
+			'Departemen',
+			'Lokasi Kerja',
+			'Jenis Kelamin',
+			'Tanggal Lahir',
+			'Email Aktif',
+			'No. WhatsApp'
+		]);
 
-		expect(PARTICIPANT_CONFIGS['kandidat-karyawan'].code).toBe('REC01001');
-		expect(PARTICIPANT_CONFIGS['kandidat-karyawan'].purposeCode).toBe('REC-01');
-		expect(PARTICIPANT_CONFIGS['kandidat-karyawan'].fields).toHaveLength(12);
-		for (const excluded of ['Candidate/Employee ID', 'NIK', 'Departemen', 'Site']) {
-			expect(
-				PARTICIPANT_CONFIGS['kandidat-karyawan'].fields.some((f) => f.label === excluded)
-			).toBe(false);
-		}
+		expect(PARTICIPANT_CONFIGS['kandidat-karyawan'].code).toBe('BCS-KND-2026-084');
+		expect(PARTICIPANT_CONFIGS['kandidat-karyawan'].fields.map((f) => f.label)).toEqual([
+			'Nama Lengkap',
+			'Tempat, Tanggal Lahir',
+			'Jenis Kelamin',
+			'Email Aktif',
+			'No. WhatsApp',
+			'Posisi yang Dilamar',
+			'Pendidikan Terakhir',
+			'Kode Kandidat'
+		]);
 
-		expect(PARTICIPANT_CONFIGS['kandidat-magang'].code).toBe('REC02001');
-		expect(PARTICIPANT_CONFIGS['kandidat-magang'].purposeCode).toBe('REC-02');
-		expect(PARTICIPANT_CONFIGS['kandidat-magang'].fields).toHaveLength(12);
-		for (const excluded of ['Candidate/Employee ID', 'NIK', 'Departemen', 'Site']) {
-			expect(
-				PARTICIPANT_CONFIGS['kandidat-magang'].fields.some((f) => f.label === excluded)
-			).toBe(false);
-		}
-
-		for (const cfg of Object.values(PARTICIPANT_CONFIGS)) {
-			const idField = cfg.fields.find((f) => f.label === 'Participant ID');
-			const statusField = cfg.fields.find((f) => f.label === 'Status');
-			expect(idField?.readonly).toBe(true);
-			expect(statusField?.readonly).toBe(true);
-		}
+		expect(PARTICIPANT_CONFIGS['kandidat-magang'].code).toBe('BCS-MGG-2026-019');
+		expect(PARTICIPANT_CONFIGS['kandidat-magang'].fields.map((f) => f.label)).toEqual([
+			'Nama Lengkap',
+			'Jenis Kelamin',
+			'Tempat, Tanggal Lahir',
+			'Email Aktif',
+			'No. WhatsApp',
+			'Jenjang Pendidikan',
+			'Program Studi (Prodi)',
+			'Posisi Magang',
+			'Periode Magang',
+			'Kode Kandidat'
+		]);
 	});
 
 	it('defines active/optional test statuses and valid test packages per participant type', () => {
