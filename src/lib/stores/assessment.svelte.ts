@@ -1,4 +1,5 @@
 import { browser } from '$app/environment';
+import { USE_MOCK_API } from '$lib/config/env';
 import { ALL_TEST_CATALOG, resolveTestModules } from '$lib/config/testCatalog';
 import {
 	clearAllExamAutosaves,
@@ -233,6 +234,28 @@ class AssessmentStore {
 		remoteProgress?: Partial<Record<TestId, TestProgressRecord>>,
 		remoteSubmission?: SubmissionRecord | null
 	) {
+		if (!USE_MOCK_API) {
+			if (remoteProgress !== undefined) {
+				this.progressByParticipant = {
+					...this.progressByParticipant,
+					[type]: { ...remoteProgress }
+				};
+			}
+			if (remoteSubmission !== undefined) {
+				if (remoteSubmission === null) {
+					const nextSubmitted = { ...this.submittedByParticipant };
+					delete nextSubmitted[type];
+					this.submittedByParticipant = nextSubmitted;
+				} else {
+					this.submittedByParticipant = {
+						...this.submittedByParticipant,
+						[type]: remoteSubmission
+					};
+				}
+			}
+			return;
+		}
+
 		if (remoteProgress) {
 			this.progressByParticipant = {
 				...this.progressByParticipant,
@@ -307,6 +330,15 @@ class AssessmentStore {
 		}
 		this.sessionHydrated = true;
 		this.syncServerClock(res.serverNow);
+		if (!USE_MOCK_API) {
+			this.profileOverrides = {
+				...this.profileOverrides,
+				[res.participantType]: {}
+			};
+			if (browser && Object.keys(res.progress ?? {}).length === 0 && !res.submission) {
+				clearAllExamAutosaves();
+			}
+		}
 		this.mergeRemoteProgress(res.participantType, res.progress, res.submission);
 		const accountKey = normalizeSessionAccountKey(this.username);
 		if (accountKey) {
@@ -484,6 +516,20 @@ class AssessmentStore {
 	}
 
 	logout() {
+		if (!USE_MOCK_API) {
+			const type = this.participantType;
+			this.progressByParticipant = {
+				...this.progressByParticipant,
+				[type]: {}
+			};
+			const nextSubmitted = { ...this.submittedByParticipant };
+			delete nextSubmitted[type];
+			this.submittedByParticipant = nextSubmitted;
+			this.profileOverrides = {
+				...this.profileOverrides,
+				[type]: {}
+			};
+		}
 		this.clearSession();
 		if (browser) {
 			clearAllExamAutosaves();
