@@ -31,6 +31,7 @@ export interface ProxyApiRequestOptions {
 	backendBaseUrl: string;
 	clientAddress?: string;
 	fetchFn?: typeof fetch;
+	timeoutMs?: number;
 }
 
 /**
@@ -113,7 +114,14 @@ function getSetCookies(headers: Headers): string[] {
  * forwarding cookies, request body, forwarding headers, and multiple Set-Cookie headers.
  */
 export async function proxyApiRequest(options: ProxyApiRequestOptions): Promise<Response> {
-	const { request, url, backendBaseUrl, clientAddress, fetchFn = globalThis.fetch } = options;
+	const {
+		request,
+		url,
+		backendBaseUrl,
+		clientAddress,
+		fetchFn = globalThis.fetch,
+		timeoutMs = 30_000
+	} = options;
 
 	if (!backendBaseUrl) {
 		return new Response(
@@ -155,14 +163,37 @@ export async function proxyApiRequest(options: ProxyApiRequestOptions): Promise<
 	}
 
 	let upstream: Response;
+	const controller = timeoutMs > 0 ? new AbortController() : null;
+	let didTimeout = false;
+	const timer =
+		controller !== null
+			? setTimeout(() => {
+					didTimeout = true;
+					controller.abort();
+				}, timeoutMs)
+			: null;
+
 	try {
 		upstream = await fetchFn(targetUrl, {
 			method: request.method,
 			headers: forwardHeaders,
 			body,
-			redirect: 'manual'
+			redirect: 'manual',
+			signal: controller?.signal
 		});
 	} catch {
+		if (didTimeout) {
+			return new Response(
+				JSON.stringify({
+					message: 'Layanan backend melebihi batas waktu respons.',
+					code: 'UPSTREAM_TIMEOUT'
+				}),
+				{
+					status: 504,
+					headers: { 'Content-Type': 'application/json' }
+				}
+			);
+		}
 		return new Response(
 			JSON.stringify({
 				message: 'Layanan backend sedang tidak dapat dijangkau.',
@@ -173,6 +204,8 @@ export async function proxyApiRequest(options: ProxyApiRequestOptions): Promise<
 				headers: { 'Content-Type': 'application/json' }
 			}
 		);
+	} finally {
+		if (timer !== null) clearTimeout(timer);
 	}
 
 	const responseHeaders = new Headers();

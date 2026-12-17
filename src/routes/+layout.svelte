@@ -16,7 +16,7 @@
 	import { VALID_TEST_IDS } from '$lib/config/testCatalog';
 	import { theme } from '$lib/theme.svelte';
 	import { assessment } from '$lib/stores/assessment.svelte';
-	import { assessmentApi } from '$lib/services/assessmentApi';
+	import { assessmentApi, setUnauthorizedHandler } from '$lib/services/assessmentApi';
 	import { attachDialogFocusTrap, computeRemainingSeconds, startWallClockTicker } from '$lib/utils/exam';
 	import type { TestId } from '$lib/types/assessment';
 	import type { LayoutProps } from './$types';
@@ -70,6 +70,19 @@
 				// Ignore transient network errors during initial session probe
 			}
 		}
+	});
+
+	$effect(() => {
+		if (!browser || USE_MOCK_API) return;
+		setUnauthorizedHandler(() => {
+			if (!assessment.isLoggedIn) return;
+			showLogoutModal = false;
+			assessment.clearSession({ keepGuidelines: true });
+			void goto('/login', { replaceState: true, invalidateAll: true });
+		});
+		return () => {
+			setUnauthorizedHandler(null);
+		};
 	});
 
 	$effect(() => {

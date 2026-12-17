@@ -34,7 +34,18 @@ export interface AssessmentApiClient {
 
 export { ApiError, createHttpAssessmentApi, normalizeParticipantConfig };
 
-const httpApi = createHttpAssessmentApi({ baseUrl: API_BASE_URL });
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+	unauthorizedHandler = handler;
+}
+
+const httpApi = createHttpAssessmentApi({
+	baseUrl: API_BASE_URL,
+	onUnauthorized: () => {
+		unauthorizedHandler?.();
+	}
+});
 
 let mockApiPromise: Promise<AssessmentApiClient> | null = null;
 

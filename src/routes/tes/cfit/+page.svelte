@@ -37,6 +37,9 @@
 	let confirmFinishOpen = $state(false);
 	let showNextSubtestModal = $state(false);
 	let nextSubtestDialogEl = $state<HTMLElement | null>(null);
+	let isSubmittingResult = $state(false);
+	let submitError = $state('');
+	let pendingCompletedAt = $state<string | null>(null);
 
 	const subtests = $derived(pkg?.subtests ?? []);
 	const totalCfitItems = $derived(subtests.reduce((sum, s) => sum + s.totalQ, 0));
@@ -151,8 +154,13 @@
 				if (typeof parsed.activeQ === 'number' && loaded.subtests[activeSubtest]) {
 					activeQ = Math.min(loaded.subtests[activeSubtest].totalQ - 1, Math.max(0, parsed.activeQ));
 				}
-				if (parsed.stage === 'completed' || assessment.isTestCompleted('cfit')) {
+				if (assessment.isTestCompleted('cfit')) {
 					stage = 'completed';
+					return;
+				}
+				if (parsed.stage === 'completed') {
+					stage = 'completed';
+					void submitCompletedResult();
 					return;
 				}
 				if (parsed.stage === 'practice') {
@@ -235,10 +243,18 @@
 	});
 
 	$effect(() => {
-		const shouldProtect = stage === 'running' || (stage === 'practice' && activeSubtest > 0);
+		const shouldProtect =
+			stage === 'running' ||
+			(stage === 'practice' && activeSubtest > 0) ||
+			isSubmittingResult ||
+			Boolean(submitError);
 		if (!shouldProtect) return;
 		return attachBeforeUnloadGuard(
-			() => stage === 'running' || (stage === 'practice' && activeSubtest > 0)
+			() =>
+				stage === 'running' ||
+				(stage === 'practice' && activeSubtest > 0) ||
+				isSubmittingResult ||
+				Boolean(submitError)
 		);
 	});
 
@@ -423,33 +439,51 @@
 		}
 	}
 
+	async function submitCompletedResult() {
+		if (isSubmittingResult || assessment.isTestCompleted('cfit')) return;
+		isSubmittingResult = true;
+		submitError = '';
+		const totalAns = totalAnsweredCount;
+		const summary = `${totalAns}/${totalCfitItems} soal (4 subtest)`;
+		const completedAt = pendingCompletedAt ?? new Date().toISOString();
+		pendingCompletedAt = completedAt;
+
+		try {
+			await assessmentApi.submitTestResult({
+				testId: 'cfit',
+				participantType: assessment.participantType,
+				username: assessment.username,
+				answeredCount: totalAns,
+				totalCount: totalCfitItems,
+				answers,
+				completedAt,
+				summary
+			});
+			assessment.completeTest(
+				'cfit',
+				totalAns,
+				totalCfitItems,
+				summary,
+				assessment.participantType,
+				answers
+			);
+		} catch (err) {
+			submitError =
+				err instanceof Error
+					? err.message
+					: 'Gagal mengirim jawaban ke server. Periksa koneksi internet Anda lalu coba lagi.';
+		} finally {
+			isSubmittingResult = false;
+		}
+	}
+
 	function finishTest() {
 		if (stage === 'completed') return;
 		showNextSubtestModal = false;
 		lockedSubtests = Array.from({ length: subtests.length }, () => true);
 		stage = 'completed';
 		persistAutosave();
-		const totalAns = totalAnsweredCount;
-		const summary = `${totalAns}/${totalCfitItems} soal (4 subtest)`;
-		const completedAt = new Date().toISOString();
-		assessment.completeTest(
-			'cfit',
-			totalAns,
-			totalCfitItems,
-			summary,
-			assessment.participantType,
-			answers
-		);
-		void assessmentApi.submitTestResult({
-			testId: 'cfit',
-			participantType: assessment.participantType,
-			username: assessment.username,
-			answeredCount: totalAns,
-			totalCount: totalCfitItems,
-			answers,
-			completedAt,
-			summary
-		});
+		void submitCompletedResult();
 	}
 </script>
 
@@ -931,6 +965,9 @@
 			message="Seluruh jawaban Anda dari Subtest 1 hingga Subtest 4 telah berhasil dikirim dan tersimpan dengan aman di sistem BCS Assessment PT Buana Centra Swakarsa."
 			summaryLabel="Total Soal Terjawab (4 Subtest)"
 			summaryValue="{Math.max(totalAnsweredCount, assessment.getTestProgress('cfit').answeredCount)} / {totalCfitItems} Soal"
+			isSubmitting={isSubmittingResult}
+			{submitError}
+			onRetrySubmit={() => void submitCompletedResult()}
 		/>
 	{/if}
 </div>

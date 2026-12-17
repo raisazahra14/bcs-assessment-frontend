@@ -84,7 +84,8 @@ export function createHttpAssessmentApi(options: HttpClientOptions = {}): Assess
 		async login(req: LoginRequest) {
 			const res = await client.request<LoginResponse>('/api/auth/login', {
 				method: 'POST',
-				body: JSON.stringify(req)
+				body: JSON.stringify(req),
+				skipUnauthorizedCallback: true
 			});
 			const normalizedConfig = normalizeParticipantConfig(
 				res.participantConfig,
@@ -96,7 +97,8 @@ export function createHttpAssessmentApi(options: HttpClientOptions = {}): Assess
 
 		async logout() {
 			await client.request<void>('/api/auth/logout', {
-				method: 'POST'
+				method: 'POST',
+				skipUnauthorizedCallback: true
 			});
 		},
 

@@ -18,6 +18,8 @@
 
 	let showProfileEditor = $state(false);
 	let profileSavedToast = $state(false);
+	let isSavingProfile = $state(false);
+	let profileSaveError = $state('');
 	let profileErrors = $state<Record<string, string>>({});
 	let isSubmittingAssessment = $state(false);
 	let submitError = $state('');
@@ -39,6 +41,8 @@
 
 	async function handleSaveProfile(e: Event) {
 		e.preventDefault();
+		if (isSavingProfile) return;
+		profileSaveError = '';
 		const errors = assessment.validateProfile(assessment.participantType);
 		profileErrors = errors;
 		if (Object.keys(errors).length > 0) {
@@ -49,8 +53,19 @@
 		for (const f of profileFields) {
 			profileMap[f.label] = f.value;
 		}
-		await assessmentApi.updateProfile(assessment.participantType, profileMap);
-		profileSavedToast = true;
+		isSavingProfile = true;
+		try {
+			await assessmentApi.updateProfile(assessment.participantType, profileMap);
+			profileSavedToast = true;
+		} catch (err) {
+			profileSavedToast = false;
+			profileSaveError =
+				err instanceof Error
+					? err.message
+					: 'Gagal menyimpan data diri ke server. Silakan coba lagi.';
+		} finally {
+			isSavingProfile = false;
+		}
 	}
 
 	async function handleSubmitAssessment() {
@@ -224,6 +239,7 @@
 					onclick={() => {
 						showProfileEditor = !showProfileEditor;
 						profileSavedToast = false;
+						profileSaveError = '';
 					}}
 					class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-all cursor-pointer self-start sm:self-auto"
 				>
@@ -257,6 +273,7 @@
 									aria-invalid={Boolean(fieldError)}
 									onchange={(e) => {
 										profileSavedToast = false;
+										profileSaveError = '';
 										assessment.updateProfileField(
 											assessment.participantType,
 											field.label,
@@ -284,6 +301,7 @@
 									oninput={(e) => {
 										if (field.readonly) return;
 										profileSavedToast = false;
+										profileSaveError = '';
 										assessment.updateProfileField(
 											assessment.participantType,
 											field.label,
@@ -305,13 +323,23 @@
 					{/each}
 				</div>
 
+				{#if profileSaveError}
+					<div
+						role="alert"
+						class="flex items-center gap-2.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 px-4 py-3 text-xs font-bold text-rose-700 dark:text-rose-300"
+					>
+						<span class="material-symbols-outlined text-base shrink-0">error</span>
+						<span>{profileSaveError}</span>
+					</div>
+				{/if}
+
 				{#if profileSavedToast}
 					<div
 						role="status"
 						class="flex items-center gap-2.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/60 px-4 py-3 text-xs font-bold text-emerald-700 dark:text-emerald-300"
 					>
 						<span class="material-symbols-outlined text-base fill shrink-0">check_circle</span>
-						<span>Perubahan data diri tersimpan otomatis di perangkat Anda.</span>
+						<span>Perubahan data diri berhasil disimpan.</span>
 					</div>
 				{:else}
 					<div class="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -326,9 +354,15 @@
 
 						<button
 							type="submit"
-							class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
+							disabled={isSavingProfile}
+							class="inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-bold transition-all shadow-sm cursor-pointer"
 						>
-							Simpan Data Diri
+							{#if isSavingProfile}
+								<span class="material-symbols-outlined text-sm animate-spin">progress_activity</span>
+								<span>Menyimpan...</span>
+							{:else}
+								<span>Simpan Data Diri</span>
+							{/if}
 						</button>
 					</div>
 				{/if}

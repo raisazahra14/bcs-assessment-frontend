@@ -161,4 +161,29 @@ describe('apiProxy helpers', () => {
 			code: 'UPSTREAM_UNAVAILABLE'
 		});
 	});
+
+	it('returns 504 UPSTREAM_TIMEOUT when upstream exceeds timeoutMs', async () => {
+		const hangingFetch = vi.fn<typeof fetch>().mockImplementation(
+			(_input, init) =>
+				new Promise<Response>((_resolve, reject) => {
+					init?.signal?.addEventListener('abort', () => {
+						reject(new DOMException('The operation was aborted.', 'AbortError'));
+					});
+				})
+		);
+
+		const res504 = await proxyApiRequest({
+			request: new Request('https://app.bcs.co.id/api/tests/cfit'),
+			url: new URL('https://app.bcs.co.id/api/tests/cfit'),
+			backendBaseUrl: 'http://127.0.0.1:8080',
+			fetchFn: hangingFetch,
+			timeoutMs: 20
+		});
+
+		expect(res504.status).toBe(504);
+		expect(await res504.json()).toEqual({
+			message: 'Layanan backend melebihi batas waktu respons.',
+			code: 'UPSTREAM_TIMEOUT'
+		});
+	});
 });

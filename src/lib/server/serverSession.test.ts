@@ -1,0 +1,89 @@
+import { describe, expect, it, vi } from 'vitest';
+import { resolveServerSession } from './serverSession';
+
+describe('resolveServerSession', () => {
+	it('returns null without calling fetch when backendBase is empty', async () => {
+		const fetchMock = vi.fn<typeof fetch>();
+		const result = await resolveServerSession('bcs_session=abc', '', fetchMock);
+		expect(result).toBeNull();
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('forwards sessionExpiresAt, serverNow, progress, submission, and normalized participantConfig', async () => {
+		const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					username: 'dimas@email.com',
+					participantType: 'kandidat-karyawan',
+					participantConfig: {
+						type: 'kandidat-karyawan',
+						label: 'Kandidat — Karyawan',
+						tests: [{ id: 'tiu', name: 'TIU 5' }]
+					},
+					progress: {
+						tiu: { status: 'completed', answeredCount: 30, totalCount: 30 }
+					},
+					submission: {
+						receiptId: 'BCS-ASM-2026-1234',
+						submittedAt: '2026-12-17T08:00:00.000Z',
+						participantType: 'kandidat-karyawan',
+						candidateName: 'Dimas',
+						candidateCode: 'REC01001',
+						completedTests: ['tiu']
+					},
+					serverNow: '2026-12-17T08:00:00.000Z',
+					sessionExpiresAt: '2026-12-17T10:00:00.000Z'
+				}),
+				{ status: 200, headers: { 'Content-Type': 'application/json' } }
+			)
+		);
+
+		const session = await resolveServerSession(
+			'bcs_session=token123',
+			'http://127.0.0.1:8080',
+			fetchMock
+		);
+
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		expect(fetchMock.mock.calls[0][0]).toBe('http://127.0.0.1:8080/api/auth/session');
+		expect(session).not.toBeNull();
+		expect(session?.sessionExpiresAt).toBe('2026-12-17T10:00:00.000Z');
+		expect(session?.serverNow).toBe('2026-12-17T08:00:00.000Z');
+		expect(session?.progress?.tiu?.status).toBe('completed');
+		expect(session?.submission?.receiptId).toBe('BCS-ASM-2026-1234');
+		expect(session?.participantConfig.shortLabel).toBe('Kandidat — Karyawan');
+	});
+
+	it('returns null on 401, invalid payloads, network failures, or timeout', async () => {
+		const unauthorizedFetch = vi
+			.fn<typeof fetch>()
+			.mockResolvedValue(new Response(JSON.stringify({ message: 'Unauthorized' }), { status: 401 }));
+		expect(
+			await resolveServerSession('bcs_session=expired', 'http://127.0.0.1:8080', unauthorizedFetch)
+		).toBeNull();
+
+		const invalidPayloadFetch = vi
+			.fn<typeof fetch>()
+			.mockResolvedValue(new Response(JSON.stringify({ username: 'user1' }), { status: 200 }));
+		expect(
+			await resolveServerSession('bcs_session=bad', 'http://127.0.0.1:8080', invalidPayloadFetch)
+		).toBeNull();
+
+		const failedFetch = vi.fn<typeof fetch>().mockRejectedValue(new Error('ECONNREFUSED'));
+		expect(
+			await resolveServerSession('bcs_session=err', 'http://127.0.0.1:8080', failedFetch)
+		).toBeNull();
+
+		const timeoutFetch = vi.fn<typeof fetch>().mockImplementation(
+			(_input, init) =>
+				new Promise<Response>((_resolve, reject) => {
+					init?.signal?.addEventListener('abort', () => {
+						reject(new DOMException('The operation was aborted.', 'AbortError'));
+					});
+				})
+		);
+		expect(
+			await resolveServerSession('bcs_session=slow', 'http://127.0.0.1:8080', timeoutFetch, 20)
+		).toBeNull();
+	});
+});

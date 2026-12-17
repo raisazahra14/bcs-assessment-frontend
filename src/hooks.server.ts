@@ -8,8 +8,8 @@ import {
 	proxyApiRequest,
 	resolveProxyBackendBase
 } from '$lib/server/apiProxy';
-import { normalizeParticipantConfig } from '$lib/services/httpAssessmentApi';
-import type { ParticipantSessionDto, TestId } from '$lib/types/assessment';
+import { resolveServerSession } from '$lib/server/serverSession';
+import type { TestId } from '$lib/types/assessment';
 
 const SECURITY_HEADERS: Record<string, string> = {
 	'X-Frame-Options': 'DENY',
@@ -24,44 +24,6 @@ function applySecurityHeaders(response: Response): Response {
 		}
 	}
 	return response;
-}
-
-async function resolveServerSession(
-	cookieHeader: string,
-	backendBase: string,
-	fetchFn: typeof fetch = globalThis.fetch
-): Promise<ParticipantSessionDto | null> {
-	if (!backendBase) return null;
-
-	try {
-		const res = await fetchFn(`${backendBase}/api/auth/session`, {
-			method: 'GET',
-			headers: {
-				Accept: 'application/json',
-				cookie: cookieHeader
-			}
-		});
-		if (!res.ok) return null;
-		const payload = (await res.json()) as Partial<ParticipantSessionDto> | null;
-		if (!payload || !payload.username || !payload.participantType) return null;
-
-		const normalizedConfig = normalizeParticipantConfig(
-			payload.participantConfig,
-			payload.participantType
-		);
-		if (!normalizedConfig) return null;
-
-		return {
-			username: payload.username,
-			participantType: payload.participantType,
-			participantConfig: normalizedConfig,
-			progress: payload.progress,
-			submission: payload.submission,
-			serverNow: payload.serverNow
-		};
-	} catch {
-		return null;
-	}
 }
 
 export const handle: Handle = async ({ event, resolve }) => {

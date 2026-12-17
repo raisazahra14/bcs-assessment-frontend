@@ -119,4 +119,66 @@ describe('httpAssessmentApi', () => {
 			'POST https://api.example.com/api/auth/logout'
 		]);
 	});
+
+	it('does not invoke onUnauthorized when login receives HTTP 401', async () => {
+		const onUnauthorized = vi.fn();
+		const fetchMock = vi
+			.fn<typeof fetch>()
+			.mockResolvedValue(jsonResponse({ message: 'Username atau password salah.' }, 401, 'Unauthorized'));
+
+		const api = createHttpAssessmentApi({
+			baseUrl: 'https://api.example.com',
+			fetchFn: fetchMock,
+			onUnauthorized
+		});
+
+		await expect(
+			api.login({ username: 'user1', password: 'wrong' })
+		).rejects.toMatchObject({
+			name: 'ApiError',
+			status: 401,
+			message: 'Username atau password salah.'
+		});
+		expect(onUnauthorized).not.toHaveBeenCalled();
+	});
+
+	it('throws ApiError 408 REQUEST_TIMEOUT when request exceeds timeoutMs', async () => {
+		const fetchMock = vi.fn<typeof fetch>().mockImplementation(
+			(_input, init) =>
+				new Promise<Response>((_resolve, reject) => {
+					init?.signal?.addEventListener('abort', () => {
+						reject(new DOMException('The operation was aborted.', 'AbortError'));
+					});
+				})
+		);
+
+		const api = createHttpAssessmentApi({
+			baseUrl: 'https://api.example.com',
+			fetchFn: fetchMock,
+			timeoutMs: 20
+		});
+
+		await expect(api.getCfitPackage()).rejects.toMatchObject({
+			name: 'ApiError',
+			status: 408,
+			code: 'REQUEST_TIMEOUT'
+		});
+	});
+
+	it('throws ApiError 0 NETWORK_ERROR on fetch network failure', async () => {
+		const fetchMock = vi
+			.fn<typeof fetch>()
+			.mockRejectedValue(new TypeError('Failed to fetch'));
+
+		const api = createHttpAssessmentApi({
+			baseUrl: 'https://api.example.com',
+			fetchFn: fetchMock
+		});
+
+		await expect(api.getTiuPackage()).rejects.toMatchObject({
+			name: 'ApiError',
+			status: 0,
+			code: 'NETWORK_ERROR'
+		});
+	});
 });

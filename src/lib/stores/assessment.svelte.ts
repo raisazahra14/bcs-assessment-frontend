@@ -436,15 +436,18 @@ class AssessmentStore {
 		this.persistSession();
 	}
 
-	clearSession() {
+	clearSession(options?: { keepGuidelines?: boolean }) {
+		const keepGuidelines = options?.keepGuidelines === true;
 		this.isLoggedIn = false;
-		this.hasAgreedGuidelines = false;
+		this.hasAgreedGuidelines = keepGuidelines;
 		this.username = '';
 		this.sessionConfig = null;
 		this.sessionHydrated = false;
 		this.sessionExpiresAt = null;
 		this.serverClockOffsetMs = 0;
-		if (browser) {
+		if (keepGuidelines) {
+			this.persistSession();
+		} else if (browser) {
 			try {
 				sessionStorage.removeItem(SESSION_KEY);
 			} catch {

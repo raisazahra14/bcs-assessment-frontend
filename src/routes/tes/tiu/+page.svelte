@@ -30,6 +30,9 @@
 	let practiceAnswers = $state<Record<string, 'A' | 'B' | 'C' | 'D' | 'E'>>({});
 	let confirmFinishOpen = $state(false);
 	let endsAt: number | null = null;
+	let isSubmittingResult = $state(false);
+	let submitError = $state('');
+	let pendingCompletedAt = $state<string | null>(null);
 
 	const durationSeconds = $derived(pkg?.durationSeconds ?? 0);
 	const items = $derived(pkg?.items ?? []);
@@ -73,8 +76,13 @@
 				if (typeof parsed.endsAt === 'number' && Number.isFinite(parsed.endsAt)) {
 					endsAt = parsed.endsAt;
 				}
-				if (parsed.stage === 'completed' || assessment.isTestCompleted('tiu')) {
+				if (assessment.isTestCompleted('tiu')) {
 					stage = 'completed';
+					return;
+				}
+				if (parsed.stage === 'completed') {
+					stage = 'completed';
+					void submitCompletedResult();
 					return;
 				}
 				if (parsed.stage === 'practice') {
@@ -124,8 +132,11 @@
 	});
 
 	$effect(() => {
-		if (stage !== 'running') return;
-		return attachBeforeUnloadGuard(() => stage === 'running');
+		const shouldProtect = stage === 'running' || isSubmittingResult || Boolean(submitError);
+		if (!shouldProtect) return;
+		return attachBeforeUnloadGuard(
+			() => stage === 'running' || isSubmittingResult || Boolean(submitError)
+		);
 	});
 
 	$effect(() => {
@@ -222,31 +233,49 @@
 		});
 	}
 
+	async function submitCompletedResult() {
+		if (isSubmittingResult || assessment.isTestCompleted('tiu')) return;
+		isSubmittingResult = true;
+		submitError = '';
+		const count = Object.keys(answers).length;
+		const summary = `${count}/${totalQuestions} soal terjawab`;
+		const completedAt = pendingCompletedAt ?? new Date().toISOString();
+		pendingCompletedAt = completedAt;
+
+		try {
+			await assessmentApi.submitTestResult({
+				testId: 'tiu',
+				participantType: assessment.participantType,
+				username: assessment.username,
+				answeredCount: count,
+				totalCount: totalQuestions,
+				answers,
+				completedAt,
+				summary
+			});
+			assessment.completeTest(
+				'tiu',
+				count,
+				totalQuestions,
+				summary,
+				assessment.participantType,
+				answers
+			);
+		} catch (err) {
+			submitError =
+				err instanceof Error
+					? err.message
+					: 'Gagal mengirim jawaban ke server. Periksa koneksi internet Anda lalu coba lagi.';
+		} finally {
+			isSubmittingResult = false;
+		}
+	}
+
 	function finishTest() {
 		if (stage === 'completed') return;
 		stage = 'completed';
 		persistAutosave();
-		const count = Object.keys(answers).length;
-		const summary = `${count}/${totalQuestions} soal terjawab`;
-		const completedAt = new Date().toISOString();
-		assessment.completeTest(
-			'tiu',
-			count,
-			totalQuestions,
-			summary,
-			assessment.participantType,
-			answers
-		);
-		void assessmentApi.submitTestResult({
-			testId: 'tiu',
-			participantType: assessment.participantType,
-			username: assessment.username,
-			answeredCount: count,
-			totalCount: totalQuestions,
-			answers,
-			completedAt,
-			summary
-		});
+		void submitCompletedResult();
 	}
 </script>
 
@@ -678,6 +707,9 @@
 			message="Seluruh jawaban Anda telah berhasil dikirim dan tersimpan dengan aman di sistem BCS Assessment PT Buana Centra Swakarsa untuk proses scoring berikutnya."
 			summaryLabel="Total Soal Terjawab"
 			summaryValue="{Math.max(answeredCount, assessment.getTestProgress('tiu').answeredCount)} / {totalQuestions} Soal"
+			isSubmitting={isSubmittingResult}
+			{submitError}
+			onRetrySubmit={() => void submitCompletedResult()}
 		/>
 	{/if}
 </div>

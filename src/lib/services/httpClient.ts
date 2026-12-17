@@ -16,10 +16,16 @@ export interface HttpClientOptions {
 	baseUrl?: string;
 	fetchFn?: typeof fetch;
 	onUnauthorized?: () => void;
+	timeoutMs?: number;
+}
+
+export interface HttpRequestInit extends RequestInit {
+	skipUnauthorizedCallback?: boolean;
+	timeoutMs?: number;
 }
 
 export interface HttpClient {
-	request<T>(path: string, init?: RequestInit): Promise<T>;
+	request<T>(path: string, init?: HttpRequestInit): Promise<T>;
 }
 
 function parseJsonSafe(rawText: string): unknown {
@@ -56,26 +62,77 @@ function extractErrorMeta(
 export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
 	const baseUrl = (options.baseUrl ?? '').trim().replace(/\/+$/, '');
 	const fetchImpl = options.fetchFn ?? fetch;
+	const defaultTimeoutMs = options.timeoutMs ?? 20_000;
 
 	return {
-		async request<T>(path: string, init: RequestInit = {}): Promise<T> {
-			const headers = new Headers(init.headers);
+		async request<T>(path: string, init: HttpRequestInit = {}): Promise<T> {
+			const { skipUnauthorizedCallback = false, timeoutMs, ...restInit } = init;
+			const effectiveTimeoutMs = timeoutMs ?? defaultTimeoutMs;
+			const headers = new Headers(restInit.headers);
 			if (!headers.has('Accept')) {
 				headers.set('Accept', 'application/json');
 			}
 			if (
-				init.body !== undefined &&
-				!(typeof FormData !== 'undefined' && init.body instanceof FormData) &&
+				restInit.body !== undefined &&
+				!(typeof FormData !== 'undefined' && restInit.body instanceof FormData) &&
 				!headers.has('Content-Type')
 			) {
 				headers.set('Content-Type', 'application/json');
 			}
 
-			const response = await fetchImpl(`${baseUrl}${path}`, {
-				...init,
-				credentials: 'include',
-				headers
-			});
+			const externalSignal = restInit.signal;
+			const controller =
+				effectiveTimeoutMs > 0 || externalSignal ? new AbortController() : null;
+			let didTimeout = false;
+			let timer: ReturnType<typeof setTimeout> | null = null;
+			const abortFromExternal = () => controller?.abort(externalSignal?.reason);
+
+			if (controller) {
+				if (externalSignal) {
+					if (externalSignal.aborted) {
+						controller.abort(externalSignal.reason);
+					} else {
+						externalSignal.addEventListener('abort', abortFromExternal, { once: true });
+					}
+				}
+				if (effectiveTimeoutMs > 0) {
+					timer = setTimeout(() => {
+						didTimeout = true;
+						controller.abort();
+					}, effectiveTimeoutMs);
+				}
+			}
+
+			let response: Response;
+			try {
+				response = await fetchImpl(`${baseUrl}${path}`, {
+					...restInit,
+					credentials: 'include',
+					headers,
+					signal: controller ? controller.signal : externalSignal
+				});
+			} catch (err) {
+				if (didTimeout) {
+					throw new ApiError(
+						'Koneksi ke server melebihi batas waktu. Silakan coba lagi.',
+						408,
+						'REQUEST_TIMEOUT'
+					);
+				}
+				if (externalSignal?.aborted) {
+					throw err;
+				}
+				throw new ApiError(
+					'Tidak dapat terhubung ke server. Periksa koneksi internet Anda lalu coba lagi.',
+					0,
+					'NETWORK_ERROR'
+				);
+			} finally {
+				if (timer !== null) clearTimeout(timer);
+				if (externalSignal) {
+					externalSignal.removeEventListener('abort', abortFromExternal);
+				}
+			}
 
 			if (response.status === 204) {
 				return undefined as T;
@@ -85,7 +142,7 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
 			const parsed = parseJsonSafe(rawText);
 
 			if (!response.ok) {
-				if (response.status === 401) {
+				if (response.status === 401 && !skipUnauthorizedCallback) {
 					options.onUnauthorized?.();
 				}
 				const fallback = response.statusText || `Permintaan gagal (HTTP ${response.status}).`;

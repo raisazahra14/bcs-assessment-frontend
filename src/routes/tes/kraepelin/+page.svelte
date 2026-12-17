@@ -22,6 +22,9 @@
 	let stage = $state<Stage>('intro');
 	let showNumpad = $state(true);
 	let confirmFinishOpen = $state(false);
+	let isSubmittingResult = $state(false);
+	let submitError = $state('');
+	let pendingCompletedAt = $state<string | null>(null);
 
 	const columns = $derived(bank?.columns ?? []);
 	const totalCols = $derived(bank?.totalCols ?? 0);
@@ -158,8 +161,13 @@
 					activeColEndsAt = parsed.activeColEndsAt;
 				}
 
-				if (assessment.isTestCompleted('kraepelin') || parsed.stage === 'completed') {
+				if (assessment.isTestCompleted('kraepelin')) {
 					stage = 'completed';
+					return;
+				}
+				if (parsed.stage === 'completed') {
+					stage = 'completed';
+					void submitCompletedResult();
 					return;
 				}
 
@@ -275,8 +283,11 @@
 	});
 
 	$effect(() => {
-		if (stage !== 'running') return;
-		return attachBeforeUnloadGuard(() => stage === 'running');
+		const shouldProtect = stage === 'running' || isSubmittingResult || Boolean(submitError);
+		if (!shouldProtect) return;
+		return attachBeforeUnloadGuard(
+			() => stage === 'running' || isSubmittingResult || Boolean(submitError)
+		);
 	});
 
 	// Auto-scroll active pair cell smoothly into view vertically (never shift horizontal viewport)
@@ -631,32 +642,50 @@
 		}
 	}
 
+	async function submitCompletedResult() {
+		if (isSubmittingResult || assessment.isTestCompleted('kraepelin')) return;
+		isSubmittingResult = true;
+		submitError = '';
+		const touchedCols = new Set(Object.keys(answers).map((k) => k.split('-')[0])).size;
+		const summary = `${totalAnswered} penjumlahan (${accuracyPct}% akurat)`;
+		const completedAt = pendingCompletedAt ?? new Date().toISOString();
+		pendingCompletedAt = completedAt;
+
+		try {
+			await assessmentApi.submitTestResult({
+				testId: 'kraepelin',
+				participantType: assessment.participantType,
+				username: assessment.username,
+				answeredCount: touchedCols,
+				totalCount: totalCols,
+				answers,
+				completedAt,
+				summary
+			});
+			assessment.completeTest(
+				'kraepelin',
+				touchedCols,
+				totalCols,
+				summary,
+				assessment.participantType,
+				answers
+			);
+		} catch (err) {
+			submitError =
+				err instanceof Error
+					? err.message
+					: 'Gagal mengirim jawaban ke server. Periksa koneksi internet Anda lalu coba lagi.';
+		} finally {
+			isSubmittingResult = false;
+		}
+	}
+
 	function finishTest() {
 		if (stage === 'completed') return;
 		stage = 'completed';
 		activeColEndsAt = null;
 		persistAutosave();
-		const touchedCols = new Set(Object.keys(answers).map((k) => k.split('-')[0])).size;
-		const summary = `${totalAnswered} penjumlahan (${accuracyPct}% akurat)`;
-		const completedAt = new Date().toISOString();
-		assessment.completeTest(
-			'kraepelin',
-			touchedCols,
-			totalCols,
-			summary,
-			assessment.participantType,
-			answers
-		);
-		void assessmentApi.submitTestResult({
-			testId: 'kraepelin',
-			participantType: assessment.participantType,
-			username: assessment.username,
-			answeredCount: touchedCols,
-			totalCount: totalCols,
-			answers,
-			completedAt,
-			summary
-		});
+		void submitCompletedResult();
 	}
 </script>
 
@@ -1155,6 +1184,9 @@
 		<TestCompletionCard
 			testTitle="Tes Performance"
 			message="Seluruh jawaban Anda telah berhasil dikirim dan tersimpan dengan aman di sistem BCS Assessment PT Buana Centra Swakarsa untuk proses scoring kecepatan dan ketelitian."
+			isSubmitting={isSubmittingResult}
+			{submitError}
+			onRetrySubmit={() => void submitCompletedResult()}
 		/>
 	{/if}
 </div>
