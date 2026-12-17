@@ -28,6 +28,7 @@
 	let showLogoutModal = $state(false);
 	let logoutDialogEl = $state<HTMLElement | null>(null);
 	let lastHydratedServerSession: typeof data.serverSession = null;
+	let isEndingSession = false;
 
 	const isPanduanPage = $derived(page.url.pathname === '/panduan');
 	const isLoginPage = $derived(page.url.pathname === '/login');
@@ -49,6 +50,10 @@
 		if (!browser) return;
 		if (!data.serverSession) {
 			lastHydratedServerSession = null;
+			return;
+		}
+		if (isEndingSession) {
+			lastHydratedServerSession = data.serverSession;
 			return;
 		}
 		if (data.serverSession !== lastHydratedServerSession && !assessment.sessionHydrated) {
@@ -75,10 +80,14 @@
 	$effect(() => {
 		if (!browser || USE_MOCK_API) return;
 		setUnauthorizedHandler(() => {
-			if (!assessment.isLoggedIn) return;
+			if (!assessment.isLoggedIn || isEndingSession) return;
+			isEndingSession = true;
 			showLogoutModal = false;
+			lastHydratedServerSession = data.serverSession;
 			assessment.clearSession({ keepGuidelines: true });
-			void goto('/login', { replaceState: true, invalidateAll: true });
+			void goto('/login', { replaceState: true, invalidateAll: true }).finally(() => {
+				isEndingSession = false;
+			});
 		});
 		return () => {
 			setUnauthorizedHandler(null);
@@ -86,7 +95,7 @@
 	});
 
 	$effect(() => {
-		if (!browser) return;
+		if (!browser || isEndingSession) return;
 		const path = page.url.pathname;
 
 		if (canAccessDashboard) {
@@ -130,12 +139,16 @@
 	});
 
 	function handleSessionExpired() {
-		if (!assessment.isLoggedIn || assessment.activeSubmission) return;
+		if (!assessment.isLoggedIn || assessment.activeSubmission || isEndingSession) return;
 		const notice = assessment.expireActiveSession();
 		if (notice) {
+			isEndingSession = true;
 			showLogoutModal = false;
+			lastHydratedServerSession = data.serverSession;
 			void assessmentApi.logout().catch(() => {});
-			void goto('/login', { replaceState: true, invalidateAll: true });
+			void goto('/login', { replaceState: true, invalidateAll: true }).finally(() => {
+				isEndingSession = false;
+			});
 		}
 	}
 
@@ -174,14 +187,21 @@
 	}
 
 	async function confirmLogout() {
+		if (isEndingSession) return;
+		isEndingSession = true;
 		showLogoutModal = false;
+		lastHydratedServerSession = data.serverSession;
 		try {
 			await assessmentApi.logout();
 		} catch {
 			// Ignore expired session or transient network errors during logout
 		} finally {
 			assessment.logout();
-			await goto('/panduan', { replaceState: true, invalidateAll: true });
+			try {
+				await goto('/panduan', { replaceState: true, invalidateAll: true });
+			} finally {
+				isEndingSession = false;
+			}
 		}
 	}
 </script>

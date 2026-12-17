@@ -334,7 +334,6 @@
 	{:else if stage === 'running' && currentQ}
 		<TestHeader
 			title="Personality"
-			subtitle="Pertanyaan {currentQ.num} dari {questions.length}"
 			progressBadge="{answeredCount} / {questions.length} Terjawab"
 			showFinish={true}
 			bind:confirmFinishOpen

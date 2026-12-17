@@ -259,7 +259,7 @@
 				{/each}
 			</div>
 		{:else}
-			<form onsubmit={handleSaveProfile} class="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+			<form onsubmit={handleSaveProfile} novalidate class="space-y-4 pt-2 border-t border-slate-100 dark:border-slate-800/80">
 				<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
 					{#each profileFields as field}
 						{@const fieldError = profileErrors[field.label]}
