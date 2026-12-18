@@ -11,3 +11,9 @@ build
 /soal test cfit/
 /TIU 5/
 /private-backend-assets/
+
+# Playwright E2E
+/test-results/
+/playwright-report/
+/blob-report/
+/playwright/.cache/

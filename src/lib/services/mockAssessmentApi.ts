@@ -37,11 +37,17 @@ import type {
 	ParticipantConfig,
 	ParticipantSessionDto,
 	ParticipantType,
-	SubmissionRecord
+	StartTestResponse,
+	SubmissionRecord,
+	TestId
 } from '$lib/types/assessment';
 
 const captchaStore = new Map<string, string>();
 let activeMockSession: ParticipantSessionDto | null = null;
+const mockTestTimers = new Map<
+	TestId,
+	{ expiresAt: string | null; subtestExpiresAt?: (string | null)[] }
+>();
 
 function randomDigits(length: number): string {
 	const min = 10 ** (length - 1);
@@ -180,6 +186,7 @@ export const mockAssessmentApi: AssessmentApiClient = {
 
 	async logout() {
 		activeMockSession = null;
+		mockTestTimers.clear();
 	},
 
 	async updateProfile(type, profile) {
@@ -282,6 +289,58 @@ export const mockAssessmentApi: AssessmentApiClient = {
 				question: q.question,
 				options: q.options.map((opt) => ({ ...opt }))
 			}))
+		};
+	},
+
+	async startTest(testId: TestId, options?: { subtestId?: number }): Promise<StartTestResponse> {
+		const nowMs = Date.now();
+		const nowIso = new Date(nowMs).toISOString();
+		let entry = mockTestTimers.get(testId);
+
+		if (!entry) {
+			if (testId === 'cfit') {
+				const totalSeconds = CFIT_SUBTESTS.reduce((sum, s) => sum + s.durationSeconds, 0);
+				entry = {
+					expiresAt: new Date(nowMs + totalSeconds * 1000).toISOString(),
+					subtestExpiresAt: Array.from({ length: CFIT_SUBTESTS.length }, () => null)
+				};
+			} else if (testId === 'tiu') {
+				entry = { expiresAt: new Date(nowMs + TIU_DURATION_SECONDS * 1000).toISOString() };
+			} else if (testId === 'tbc') {
+				entry = { expiresAt: new Date(nowMs + TBC_DURATION_SECONDS * 1000).toISOString() };
+			} else if (testId === 'kraepelin') {
+				entry = { expiresAt: new Date(nowMs + TOTAL_TEST_SECONDS * 1000).toISOString() };
+			} else {
+				entry = { expiresAt: null };
+			}
+			mockTestTimers.set(testId, entry);
+		}
+
+		if (testId === 'cfit') {
+			const subIdx = options?.subtestId ?? 0;
+			const sub = CFIT_SUBTESTS[subIdx];
+			if (!sub) {
+				throw new Error(`Subtest CFIT '${subIdx}' tidak valid.`);
+			}
+			const slots = entry.subtestExpiresAt ?? Array.from({ length: CFIT_SUBTESTS.length }, () => null);
+			if (slots[subIdx] === null) {
+				slots[subIdx] = new Date(nowMs + sub.durationSeconds * 1000).toISOString();
+			}
+			entry.subtestExpiresAt = slots;
+			return {
+				testId,
+				status: 'in_progress',
+				serverNow: nowIso,
+				expiresAt: entry.expiresAt,
+				subtestExpiresAt: [...slots]
+			};
+		}
+
+		return {
+			testId,
+			status: 'in_progress',
+			serverNow: nowIso,
+			expiresAt: entry.expiresAt
 		};
 	},
 

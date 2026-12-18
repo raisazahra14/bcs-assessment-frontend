@@ -160,7 +160,24 @@ export interface CfitPracticeItemDto {
 
 export interface ServerTimerMeta {
 	serverNow?: string;
-	expiresAt?: string;
+	expiresAt?: string | null;
+}
+
+export interface StartTestResponse {
+	testId: TestId;
+	status: TestStatus;
+	serverNow: string;
+	expiresAt: string | null;
+	subtestExpiresAt?: (string | null)[];
+}
+
+export interface ServerSessionExpiredDetails {
+	locked?: boolean;
+	usedSessions?: number;
+	maxSessions?: number;
+	remainingSessions?: number;
+	expiredAt?: string;
+	message?: string;
 }
 
 export interface CfitPackageDto extends ServerTimerMeta {

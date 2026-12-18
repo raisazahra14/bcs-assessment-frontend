@@ -40,6 +40,8 @@
 	let isSubmittingResult = $state(false);
 	let submitError = $state('');
 	let pendingCompletedAt = $state<string | null>(null);
+	let isStartingSubtest = $state(false);
+	let startError = $state('');
 
 	const subtests = $derived(pkg?.subtests ?? []);
 	const totalCfitItems = $derived(subtests.reduce((sum, s) => sum + s.totalQ, 0));
@@ -184,6 +186,24 @@
 					return;
 				}
 				if (parsed.stage === 'running') {
+					if (!loaded.subtestExpiresAt?.[activeSubtest]) {
+						const started = await assessmentApi.startTest('cfit', { subtestId: activeSubtest });
+						assessment.syncServerClock(started.serverNow);
+						pkg = {
+							...loaded,
+							serverNow: started.serverNow,
+							expiresAt: started.expiresAt,
+							subtestExpiresAt: started.subtestExpiresAt ?? loaded.subtestExpiresAt
+						};
+						const serverExp = pkg.subtestExpiresAt?.[activeSubtest];
+						if (serverExp) {
+							subtestEndsAt[activeSubtest] = resolveAuthoritativeDeadline({
+								expiresAt: serverExp,
+								durationSeconds: loaded.subtests[activeSubtest].durationSeconds,
+								clockOffsetMs: assessment.serverClockOffsetMs
+							});
+						}
+					}
 					const now = assessment.getAuthoritativeNow();
 					let advancedByTimeout = false;
 					while (
@@ -314,6 +334,7 @@
 	}
 
 	function enterPracticeForActiveSubtest() {
+		startError = '';
 		if (assessment.isTestCompleted('cfit')) {
 			stage = 'completed';
 			return;
@@ -333,29 +354,50 @@
 		scrollToTop();
 	}
 
-	function startActiveSubtest() {
+	async function startActiveSubtest() {
+		if (isStartingSubtest) return;
 		if (assessment.isTestCompleted('cfit')) {
 			stage = 'completed';
 			return;
 		}
-		const rem = syncSubtestClock(activeSubtest);
-		if (rem <= 0) {
+		isStartingSubtest = true;
+		startError = '';
+		try {
+			const res = await assessmentApi.startTest('cfit', { subtestId: activeSubtest });
+			assessment.syncServerClock(res.serverNow);
+			if (pkg) {
+				pkg = {
+					...pkg,
+					serverNow: res.serverNow,
+					expiresAt: res.expiresAt,
+					subtestExpiresAt: res.subtestExpiresAt ?? pkg.subtestExpiresAt
+				};
+			}
+			const rem = syncSubtestClock(activeSubtest);
+			if (rem <= 0) {
+				stage = 'running';
+				handleSubtestTimeout();
+				return;
+			}
 			stage = 'running';
-			handleSubtestTimeout();
-			return;
+			assessment.setTestProgress('cfit', {
+				status: 'in_progress',
+				answeredCount: totalAnsweredCount,
+				totalCount: totalCfitItems
+			});
+			persistAutosave();
+			scrollToTop();
+		} catch (err) {
+			startError =
+				err instanceof Error ? err.message : 'Gagal memulai subtes. Silakan coba lagi.';
+		} finally {
+			isStartingSubtest = false;
 		}
-		stage = 'running';
-		assessment.setTestProgress('cfit', {
-			status: 'in_progress',
-			answeredCount: totalAnsweredCount,
-			totalCount: totalCfitItems
-		});
-		persistAutosave();
-		scrollToTop();
 	}
 
 	function advanceToNextSubtest() {
 		showNextSubtestModal = false;
+		startError = '';
 		lockedSubtests[activeSubtest] = true;
 		if (activeSubtest < subtests.length - 1) {
 			activeSubtest += 1;
@@ -689,27 +731,36 @@
 			{/if}
 
 			<!-- Start Subtest CTA -->
-			<section class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-				<div class="flex items-start gap-3">
-					<span class="material-symbols-outlined text-indigo-600 dark:text-indigo-400 text-xl mt-0.5 shrink-0 fill">timer</span>
-					<div class="space-y-0.5">
-						<p class="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
-							Siap mengerjakan tes inti {currentSub.name}?
-						</p>
-						<p class="text-xs text-slate-500 dark:text-slate-400">
-							Waktu pengerjaan untuk {currentSub.totalQ} soal {currentSub.name} akan langsung berjalan begitu Anda menekan tombol di samping.
-						</p>
+			<section class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-3">
+				<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+					<div class="flex items-start gap-3">
+						<span class="material-symbols-outlined text-indigo-600 dark:text-indigo-400 text-xl mt-0.5 shrink-0 fill">timer</span>
+						<div class="space-y-0.5">
+							<p class="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+								Siap mengerjakan tes inti {currentSub.name}?
+							</p>
+							<p class="text-xs text-slate-500 dark:text-slate-400">
+								Waktu pengerjaan untuk {currentSub.totalQ} soal {currentSub.name} akan langsung berjalan begitu Anda menekan tombol di samping.
+							</p>
+						</div>
 					</div>
+
+					<button
+						type="button"
+						disabled={isStartingSubtest}
+						onclick={() => void startActiveSubtest()}
+						class="w-full sm:w-auto shrink-0 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition-all inline-flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+					>
+						<span>{isStartingSubtest ? 'Memulai...' : `Mulai ${currentSub.name}`}</span>
+						<span class="material-symbols-outlined text-base">arrow_forward</span>
+					</button>
 				</div>
 
-				<button
-					type="button"
-					onclick={startActiveSubtest}
-					class="w-full sm:w-auto shrink-0 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition-all inline-flex items-center justify-center gap-2 cursor-pointer active:scale-95"
-				>
-					<span>Mulai {currentSub.name}</span>
-					<span class="material-symbols-outlined text-base">arrow_forward</span>
-				</button>
+				{#if startError}
+					<p class="text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 rounded-xl px-3.5 py-2.5">
+						{startError}
+					</p>
+				{/if}
 			</section>
 		</main>
 	{:else if stage === 'running' && currentSub}

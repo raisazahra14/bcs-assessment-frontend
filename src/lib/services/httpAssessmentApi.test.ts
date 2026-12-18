@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { ApiError, createHttpAssessmentApi } from './assessmentApi';
+import { ApiError, createHttpAssessmentApi, normalizeProxyMediaUrl } from './assessmentApi';
 
 function jsonResponse(body: unknown, status = 200, statusText = 'OK'): Response {
 	return new Response(status === 204 ? null : JSON.stringify(body), {
@@ -54,6 +54,48 @@ describe('httpAssessmentApi', () => {
 		const session = await api.getSession();
 		expect(session).toBeNull();
 		expect(onUnauthorized).toHaveBeenCalledTimes(1);
+		expect(onUnauthorized.mock.calls[0][0]).toBeInstanceOf(ApiError);
+	});
+
+	it('forwards ApiError with SESSION_EXPIRED code and details to onUnauthorized', async () => {
+		const onUnauthorized = vi.fn();
+		const details = {
+			locked: true,
+			remainingSessions: 0,
+			usedSessions: 1,
+			maxSessions: 1,
+			expiredAt: '2026-12-18T02:00:00.000Z'
+		};
+		const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+			jsonResponse(
+				{
+					message: 'Batas waktu sesi 2 jam telah habis.',
+					code: 'SESSION_EXPIRED',
+					details
+				},
+				401,
+				'Unauthorized'
+			)
+		);
+
+		const api = createHttpAssessmentApi({
+			baseUrl: '',
+			fetchFn: fetchMock,
+			onUnauthorized
+		});
+
+		await expect(api.getCfitPackage()).rejects.toMatchObject({
+			status: 401,
+			code: 'SESSION_EXPIRED',
+			details
+		});
+		expect(onUnauthorized).toHaveBeenCalledTimes(1);
+		expect(onUnauthorized.mock.calls[0][0]).toMatchObject({
+			status: 401,
+			code: 'SESSION_EXPIRED',
+			message: 'Batas waktu sesi 2 jam telah habis.',
+			details
+		});
 	});
 
 	it('throws ApiError with backend message on non-OK responses', async () => {
@@ -84,6 +126,8 @@ describe('httpAssessmentApi', () => {
 		await api.getCfitPackage();
 		await api.getTiuPackage();
 		await api.getTbcPackage();
+		await api.startTest('tiu');
+		await api.startTest('cfit', { subtestId: 2 });
 		await api.updateProfile('karyawan', { Nama: 'Raka' });
 		await api.submitTestResult({
 			testId: 'tiu',
@@ -113,11 +157,99 @@ describe('httpAssessmentApi', () => {
 			'GET https://api.example.com/api/tests/cfit',
 			'GET https://api.example.com/api/tests/tiu',
 			'GET https://api.example.com/api/tests/tbc',
+			'POST https://api.example.com/api/tests/tiu/start',
+			'POST https://api.example.com/api/tests/cfit/start',
 			'PATCH https://api.example.com/api/participant/profile',
 			'POST https://api.example.com/api/tests/tiu/submit',
 			'POST https://api.example.com/api/assessment/finalize',
 			'POST https://api.example.com/api/auth/logout'
 		]);
+
+		const tiuStartCall = fetchMock.mock.calls[6];
+		expect(tiuStartCall[1]?.body).toBe('{}');
+		const cfitStartCall = fetchMock.mock.calls[7];
+		expect(cfitStartCall[1]?.body).toBe('{"subtestId":2}');
+	});
+
+	it('normalizes signed /api/media URLs to relative paths in proxy mode', async () => {
+		expect(
+			normalizeProxyMediaUrl(
+				'http://localhost:8080/api/media/cfit/abc-123.svg?pid=1&exp=999&sig=xyz',
+				''
+			)
+		).toBe('/api/media/cfit/abc-123.svg?pid=1&exp=999&sig=xyz');
+
+		expect(
+			normalizeProxyMediaUrl(
+				'http://localhost:8080/api/media/cfit/abc-123.svg?pid=1&exp=999&sig=xyz',
+				'https://api.example.com'
+			)
+		).toBe('http://localhost:8080/api/media/cfit/abc-123.svg?pid=1&exp=999&sig=xyz');
+
+		expect(normalizeProxyMediaUrl('/images/tiu5/1.svg', '')).toBe('/images/tiu5/1.svg');
+
+		const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+			if (String(input).endsWith('/api/tests/cfit')) {
+				return jsonResponse({
+					subtests: [],
+					examples: {
+						0: {
+							subtestId: 0,
+							stimulus: { imageUrl: 'http://localhost:8080/api/media/cfit/ex.svg?sig=1' },
+							optionsMedia: { imageUrl: 'http://localhost:8080/api/media/cfit/ex-opt.svg?sig=2' },
+							answerHint: 'A'
+						}
+					},
+					items: {
+						'0-0': {
+							subtestId: 0,
+							questionIndex: 0,
+							stimulus: { imageUrl: 'http://localhost:8080/api/media/cfit/q1.svg?sig=3' },
+							optionsMedia: { imageUrl: 'http://localhost:8080/api/media/cfit/o1.svg?sig=4' }
+						}
+					}
+				});
+			}
+			return jsonResponse({
+				durationSeconds: 420,
+				totalQuestions: 1,
+				example: {
+					index: 0,
+					category: 'Analogi',
+					prompt: 'P',
+					stimuli: [{ imageUrl: 'http://localhost:8080/api/media/tiu/ex.svg?sig=5' }],
+					questionIndex: 3,
+					options: [{ key: 'A', media: { imageUrl: 'http://localhost:8080/api/media/tiu/exa.svg?sig=6' } }],
+					answerHint: 'A'
+				},
+				items: [
+					{
+						index: 0,
+						category: 'Analogi',
+						prompt: 'P',
+						stimuli: [
+							{ imageUrl: 'http://localhost:8080/api/media/tiu/s1.svg?sig=7' },
+							{ svg: '<svg></svg>' }
+						],
+						questionIndex: 3,
+						options: [{ key: 'A', media: { imageUrl: 'http://localhost:8080/api/media/tiu/o1.svg?sig=8' } }]
+					}
+				]
+			});
+		});
+
+		const proxyApi = createHttpAssessmentApi({ baseUrl: '', fetchFn: fetchMock });
+		const cfit = await proxyApi.getCfitPackage();
+		expect(cfit.examples[0].stimulus.imageUrl).toBe('/api/media/cfit/ex.svg?sig=1');
+		expect(cfit.examples[0].optionsMedia?.imageUrl).toBe('/api/media/cfit/ex-opt.svg?sig=2');
+		expect(cfit.items['0-0'].stimulus.imageUrl).toBe('/api/media/cfit/q1.svg?sig=3');
+		expect(cfit.items['0-0'].optionsMedia?.imageUrl).toBe('/api/media/cfit/o1.svg?sig=4');
+
+		const tiu = await proxyApi.getTiuPackage();
+		expect(tiu.example.stimuli[0].imageUrl).toBe('/api/media/tiu/ex.svg?sig=5');
+		expect(tiu.example.options[0].media.imageUrl).toBe('/api/media/tiu/exa.svg?sig=6');
+		expect(tiu.items[0].stimuli[0].imageUrl).toBe('/api/media/tiu/s1.svg?sig=7');
+		expect(tiu.items[0].options[0].media.imageUrl).toBe('/api/media/tiu/o1.svg?sig=8');
 	});
 
 	it('does not invoke onUnauthorized when login receives HTTP 401', async () => {

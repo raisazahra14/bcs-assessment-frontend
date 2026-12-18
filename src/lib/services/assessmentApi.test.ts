@@ -111,4 +111,31 @@ describe('assessmentApi backend-ready adapter', () => {
 		expect(rec.receiptId.startsWith(`BCS-ASM-${currentYear}-`)).toBe(true);
 		expect(rec.completedTests).toEqual(['kraepelin', 'papi', 'cfit']);
 	});
+
+	it('starts CFIT subtest and TIU timers idempotently via startTest', async () => {
+		await assessmentApi.logout();
+
+		const cfitStart0 = await assessmentApi.startTest('cfit', { subtestId: 0 });
+		expect(cfitStart0.testId).toBe('cfit');
+		expect(cfitStart0.status).toBe('in_progress');
+		expect(cfitStart0.serverNow).toBeTruthy();
+		expect(cfitStart0.expiresAt).toBeTruthy();
+		expect(cfitStart0.subtestExpiresAt).toHaveLength(4);
+		expect(cfitStart0.subtestExpiresAt?.[0]).toBeTruthy();
+		expect(cfitStart0.subtestExpiresAt?.[1]).toBeNull();
+
+		const cfitStart0Repeat = await assessmentApi.startTest('cfit', { subtestId: 0 });
+		expect(cfitStart0Repeat.subtestExpiresAt?.[0]).toBe(cfitStart0.subtestExpiresAt?.[0]);
+
+		const cfitStart1 = await assessmentApi.startTest('cfit', { subtestId: 1 });
+		expect(cfitStart1.subtestExpiresAt?.[1]).toBeTruthy();
+
+		const tiuStart1 = await assessmentApi.startTest('tiu');
+		expect(tiuStart1.testId).toBe('tiu');
+		expect(tiuStart1.status).toBe('in_progress');
+		expect(tiuStart1.expiresAt).toBeTruthy();
+
+		const tiuStart2 = await assessmentApi.startTest('tiu');
+		expect(tiuStart2.expiresAt).toBe(tiuStart1.expiresAt);
+	});
 });

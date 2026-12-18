@@ -1,5 +1,9 @@
 import { API_BASE_URL } from '$lib/config/env';
-import { createHttpAssessmentApi, normalizeParticipantConfig } from '$lib/services/httpAssessmentApi';
+import {
+	createHttpAssessmentApi,
+	normalizeParticipantConfig,
+	normalizeProxyMediaUrl
+} from '$lib/services/httpAssessmentApi';
 import { ApiError } from '$lib/services/httpClient';
 import type {
 	CaptchaChallengeDto,
@@ -11,8 +15,10 @@ import type {
 	PapiPackageDto,
 	ParticipantSessionDto,
 	ParticipantType,
+	StartTestResponse,
 	SubmissionRecord,
 	TbcPackageDto,
+	TestId,
 	TestSubmissionPayload,
 	TiuPackageDto
 } from '$lib/types/assessment';
@@ -28,22 +34,23 @@ export interface AssessmentApiClient {
 	getCfitPackage(): Promise<CfitPackageDto>;
 	getTiuPackage(): Promise<TiuPackageDto>;
 	getTbcPackage(): Promise<TbcPackageDto>;
+	startTest(testId: TestId, options?: { subtestId?: number }): Promise<StartTestResponse>;
 	submitTestResult(payload: TestSubmissionPayload): Promise<{ accepted: boolean; receivedAt: string }>;
 	finalizeAssessment(payload: FinalizeAssessmentPayload): Promise<SubmissionRecord>;
 }
 
-export { ApiError, createHttpAssessmentApi, normalizeParticipantConfig };
+export { ApiError, createHttpAssessmentApi, normalizeParticipantConfig, normalizeProxyMediaUrl };
 
-let unauthorizedHandler: (() => void) | null = null;
+let unauthorizedHandler: ((error: ApiError) => void) | null = null;
 
-export function setUnauthorizedHandler(handler: (() => void) | null): void {
+export function setUnauthorizedHandler(handler: ((error: ApiError) => void) | null): void {
 	unauthorizedHandler = handler;
 }
 
 const httpApi = createHttpAssessmentApi({
 	baseUrl: API_BASE_URL,
-	onUnauthorized: () => {
-		unauthorizedHandler?.();
+	onUnauthorized: (error) => {
+		unauthorizedHandler?.(error);
 	}
 });
 
@@ -104,6 +111,10 @@ export const assessmentApi: AssessmentApiClient = {
 	async getTbcPackage() {
 		if (__BCS_USE_MOCK_API__) return (await getMockApi()).getTbcPackage();
 		return httpApi.getTbcPackage();
+	},
+	async startTest(testId, options) {
+		if (__BCS_USE_MOCK_API__) return (await getMockApi()).startTest(testId, options);
+		return httpApi.startTest(testId, options);
 	},
 	async submitTestResult(payload) {
 		if (__BCS_USE_MOCK_API__) return (await getMockApi()).submitTestResult(payload);

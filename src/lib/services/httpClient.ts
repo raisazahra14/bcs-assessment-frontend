@@ -15,7 +15,7 @@ export class ApiError extends Error {
 export interface HttpClientOptions {
 	baseUrl?: string;
 	fetchFn?: typeof fetch;
-	onUnauthorized?: () => void;
+	onUnauthorized?: (error: ApiError) => void;
 	timeoutMs?: number;
 }
 
@@ -142,12 +142,13 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
 			const parsed = parseJsonSafe(rawText);
 
 			if (!response.ok) {
-				if (response.status === 401 && !skipUnauthorizedCallback) {
-					options.onUnauthorized?.();
-				}
 				const fallback = response.statusText || `Permintaan gagal (HTTP ${response.status}).`;
 				const { message, code, details } = extractErrorMeta(parsed, fallback);
-				throw new ApiError(message, response.status, code, details);
+				const apiError = new ApiError(message, response.status, code, details);
+				if (response.status === 401 && !skipUnauthorizedCallback) {
+					options.onUnauthorized?.(apiError);
+				}
+				throw apiError;
 			}
 
 			return parsed as T;

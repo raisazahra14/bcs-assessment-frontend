@@ -33,6 +33,8 @@
 	let isSubmittingResult = $state(false);
 	let submitError = $state('');
 	let pendingCompletedAt = $state<string | null>(null);
+	let isStartingTest = $state(false);
+	let startError = $state('');
 
 	const durationSeconds = $derived(pkg?.durationSeconds ?? 0);
 	const items = $derived(pkg?.items ?? []);
@@ -91,8 +93,19 @@
 					return;
 				}
 				if (parsed.stage === 'running') {
+					let serverExpiresAt = loaded.expiresAt;
+					if (!serverExpiresAt) {
+						const started = await assessmentApi.startTest('tiu');
+						assessment.syncServerClock(started.serverNow);
+						pkg = {
+							...loaded,
+							serverNow: started.serverNow,
+							expiresAt: started.expiresAt
+						};
+						serverExpiresAt = started.expiresAt;
+					}
 					endsAt = resolveAuthoritativeDeadline({
-						expiresAt: loaded.expiresAt,
+						expiresAt: serverExpiresAt,
 						durationSeconds: loaded.durationSeconds,
 						clockOffsetMs: assessment.serverClockOffsetMs,
 						existingDeadline: endsAt
@@ -176,12 +189,13 @@
 	}
 
 	function enterPractice() {
+		startError = '';
 		if (assessment.isTestCompleted('tiu')) {
 			stage = 'completed';
 			return;
 		}
 		if (endsAt !== null) {
-			startTest();
+			void startTest();
 			return;
 		}
 		stage = 'practice';
@@ -198,29 +212,48 @@
 		persistAutosave();
 	}
 
-	function startTest() {
+	async function startTest() {
+		if (isStartingTest) return;
 		if (assessment.isTestCompleted('tiu')) {
 			stage = 'completed';
 			return;
 		}
-		endsAt = resolveAuthoritativeDeadline({
-			expiresAt: pkg?.expiresAt,
-			durationSeconds,
-			clockOffsetMs: assessment.serverClockOffsetMs,
-			existingDeadline: endsAt
-		});
-		if (computeRemainingSeconds(endsAt, assessment.getAuthoritativeNow()) <= 0) {
-			finishTest();
-			return;
+		isStartingTest = true;
+		startError = '';
+		try {
+			const res = await assessmentApi.startTest('tiu');
+			assessment.syncServerClock(res.serverNow);
+			if (pkg) {
+				pkg = {
+					...pkg,
+					serverNow: res.serverNow,
+					expiresAt: res.expiresAt
+				};
+			}
+			endsAt = resolveAuthoritativeDeadline({
+				expiresAt: res.expiresAt,
+				durationSeconds,
+				clockOffsetMs: assessment.serverClockOffsetMs,
+				existingDeadline: endsAt
+			});
+			if (computeRemainingSeconds(endsAt, assessment.getAuthoritativeNow()) <= 0) {
+				finishTest();
+				return;
+			}
+			stage = 'running';
+			assessment.setTestProgress('tiu', {
+				status: 'in_progress',
+				answeredCount,
+				totalCount: totalQuestions
+			});
+			persistAutosave();
+			scrollToTop();
+		} catch (err) {
+			startError =
+				err instanceof Error ? err.message : 'Gagal memulai tes. Silakan coba lagi.';
+		} finally {
+			isStartingTest = false;
 		}
-		stage = 'running';
-		assessment.setTestProgress('tiu', {
-			status: 'in_progress',
-			answeredCount,
-			totalCount: totalQuestions
-		});
-		persistAutosave();
-		scrollToTop();
 	}
 
 	function selectOption(optKey: 'A' | 'B' | 'C' | 'D' | 'E') {
@@ -519,27 +552,36 @@
 			{/if}
 
 			<!-- Start Core Test CTA -->
-			<section class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-				<div class="flex items-start gap-3">
-					<span class="material-symbols-outlined text-indigo-600 dark:text-indigo-400 text-xl mt-0.5 shrink-0 fill">timer</span>
-					<div class="space-y-0.5">
-						<p class="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
-							Siap mengerjakan tes inti?
-						</p>
-						<p class="text-xs text-slate-500 dark:text-slate-400">
-							Waktu pengerjaan untuk {totalQuestions} soal akan langsung berjalan begitu Anda menekan tombol di samping.
-						</p>
+			<section class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-5 sm:p-6 shadow-sm space-y-3">
+				<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+					<div class="flex items-start gap-3">
+						<span class="material-symbols-outlined text-indigo-600 dark:text-indigo-400 text-xl mt-0.5 shrink-0 fill">timer</span>
+						<div class="space-y-0.5">
+							<p class="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+								Siap mengerjakan tes inti?
+							</p>
+							<p class="text-xs text-slate-500 dark:text-slate-400">
+								Waktu pengerjaan untuk {totalQuestions} soal akan langsung berjalan begitu Anda menekan tombol di samping.
+							</p>
+						</div>
 					</div>
+
+					<button
+						type="button"
+						disabled={isStartingTest}
+						onclick={() => void startTest()}
+						class="w-full sm:w-auto shrink-0 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition-all inline-flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+					>
+						<span>{isStartingTest ? 'Memulai...' : 'Mulai Tes'}</span>
+						<span class="material-symbols-outlined text-base">arrow_forward</span>
+					</button>
 				</div>
 
-				<button
-					type="button"
-					onclick={startTest}
-					class="w-full sm:w-auto shrink-0 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 text-white text-xs font-black shadow-lg shadow-indigo-600/25 transition-all inline-flex items-center justify-center gap-2 cursor-pointer active:scale-95"
-				>
-					<span>Mulai Tes</span>
-					<span class="material-symbols-outlined text-base">arrow_forward</span>
-				</button>
+				{#if startError}
+					<p class="text-xs font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 rounded-xl px-3.5 py-2.5">
+						{startError}
+					</p>
+				{/if}
 			</section>
 		</main>
 	{:else if stage === 'running' && currentQ}

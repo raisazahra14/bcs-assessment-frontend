@@ -25,6 +25,7 @@ import type {
 	ParticipantProfileField,
 	ParticipantSessionDto,
 	ParticipantType,
+	ServerSessionExpiredDetails,
 	SessionExpiredNotice,
 	SubmissionRecord,
 	TestId,
@@ -379,7 +380,10 @@ class AssessmentStore {
 		return { allowed: true };
 	}
 
-	expireActiveSession(): SessionExpiredNotice | null {
+	expireActiveSession(serverOverride?: {
+		message?: string;
+		details?: unknown;
+	}): SessionExpiredNotice | null {
 		if (!this.isLoggedIn) return null;
 		const expiredType = this.participantType;
 		if (this.submittedByParticipant[expiredType]) return null;
@@ -409,13 +413,24 @@ class AssessmentStore {
 			};
 		}
 
+		const details =
+			serverOverride?.details && typeof serverOverride.details === 'object'
+				? (serverOverride.details as ServerSessionExpiredDetails)
+				: undefined;
+
 		const notice: SessionExpiredNotice = {
 			username: expiredUser,
 			participantType: expiredType,
-			message: buildSessionExpiredNotice(expiredType, updatedRecord),
-			locked: updatedRecord.locked,
-			remainingSessions: getRemainingSessions(updatedRecord, expiredType),
-			expiredAt: nowIso
+			message:
+				details?.message ||
+				serverOverride?.message ||
+				buildSessionExpiredNotice(expiredType, updatedRecord),
+			locked: typeof details?.locked === 'boolean' ? details.locked : updatedRecord.locked,
+			remainingSessions:
+				typeof details?.remainingSessions === 'number'
+					? details.remainingSessions
+					: getRemainingSessions(updatedRecord, expiredType),
+			expiredAt: typeof details?.expiredAt === 'string' ? details.expiredAt : nowIso
 		};
 
 		this.isLoggedIn = false;

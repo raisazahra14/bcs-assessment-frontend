@@ -79,12 +79,19 @@
 
 	$effect(() => {
 		if (!browser || USE_MOCK_API) return;
-		setUnauthorizedHandler(() => {
+		setUnauthorizedHandler((error) => {
 			if (!assessment.isLoggedIn || isEndingSession) return;
 			isEndingSession = true;
 			showLogoutModal = false;
 			lastHydratedServerSession = data.serverSession;
-			assessment.clearSession({ keepGuidelines: true });
+			if (error.code === 'SESSION_EXPIRED') {
+				assessment.expireActiveSession({
+					message: error.message,
+					details: error.details
+				});
+			} else {
+				assessment.clearSession({ keepGuidelines: true });
+			}
 			void goto('/login', { replaceState: true, invalidateAll: true }).finally(() => {
 				isEndingSession = false;
 			});
@@ -145,7 +152,16 @@
 			isEndingSession = true;
 			showLogoutModal = false;
 			lastHydratedServerSession = data.serverSession;
-			void assessmentApi.logout().catch(() => {});
+			if (!USE_MOCK_API) {
+				void assessmentApi
+					.getSession()
+					.catch(() => null)
+					.finally(() => {
+						void assessmentApi.logout().catch(() => {});
+					});
+			} else {
+				void assessmentApi.logout().catch(() => {});
+			}
 			void goto('/login', { replaceState: true, invalidateAll: true }).finally(() => {
 				isEndingSession = false;
 			});
