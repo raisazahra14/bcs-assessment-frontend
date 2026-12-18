@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { resolveServerSession } from './serverSession';
+import { resolveServerSession, resolveServerSessionDetailed } from './serverSession';
 
 describe('resolveServerSession', () => {
 	it('returns null without calling fetch when backendBase is empty', async () => {
@@ -85,5 +85,52 @@ describe('resolveServerSession', () => {
 		expect(
 			await resolveServerSession('bcs_session=slow', 'http://127.0.0.1:8080', timeoutFetch, 20)
 		).toBeNull();
+	});
+
+	it('extracts expiredNotice metadata from 401 SESSION_EXPIRED responses', async () => {
+		const expiredFetch = vi.fn<typeof fetch>().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					message: 'Batas waktu sesi 2 jam telah habis.',
+					code: 'SESSION_EXPIRED',
+					details: {
+						locked: false,
+						remainingSessions: 2,
+						expiredAt: '2026-12-18T03:00:00.000Z',
+						message:
+							'Batas waktu sesi 2 jam telah habis. Anda masih memiliki 2 kali kesempatan login ulang lagi.'
+					}
+				}),
+				{ status: 401, headers: { 'Content-Type': 'application/json' } }
+			)
+		);
+
+		const res = await resolveServerSessionDetailed(
+			'bcs_session=expired-token',
+			'http://127.0.0.1:8080',
+			expiredFetch
+		);
+
+		expect(res.session).toBeNull();
+		expect(res.expiredNotice).toEqual({
+			message:
+				'Batas waktu sesi 2 jam telah habis. Anda masih memiliki 2 kali kesempatan login ulang lagi.',
+			locked: false,
+			remainingSessions: 2,
+			expiredAt: '2026-12-18T03:00:00.000Z'
+		});
+
+		const plainUnauthorizedFetch = vi.fn<typeof fetch>().mockResolvedValue(
+			new Response(JSON.stringify({ message: 'Unauthorized', code: 'UNAUTHORIZED' }), {
+				status: 401,
+				headers: { 'Content-Type': 'application/json' }
+			})
+		);
+		const plainRes = await resolveServerSessionDetailed(
+			'bcs_session=bad-token',
+			'http://127.0.0.1:8080',
+			plainUnauthorizedFetch
+		);
+		expect(plainRes).toEqual({ session: null, expiredNotice: null });
 	});
 });

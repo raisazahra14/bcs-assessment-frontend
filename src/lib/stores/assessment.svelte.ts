@@ -445,6 +445,41 @@ class AssessmentStore {
 		return notice;
 	}
 
+	applyServerSessionExpiredNotice(payload: {
+		message: string;
+		locked: boolean;
+		remainingSessions: number;
+		expiredAt: string;
+	}) {
+		const previousType = this.participantType;
+		const previousUser = this.username;
+
+		this.progressByParticipant = {
+			...this.progressByParticipant,
+			[previousType]: {}
+		};
+		if (browser) {
+			clearAllExamAutosaves();
+		}
+
+		this.isLoggedIn = false;
+		this.hasAgreedGuidelines = true;
+		this.username = '';
+		this.sessionConfig = null;
+		this.sessionHydrated = false;
+		this.sessionExpiresAt = null;
+		this.serverClockOffsetMs = 0;
+		this.sessionExpiredNotice = {
+			username: previousUser,
+			participantType: previousType,
+			message: payload.message,
+			locked: payload.locked,
+			remainingSessions: payload.remainingSessions,
+			expiredAt: payload.expiredAt
+		};
+		this.persist();
+	}
+
 	clearSessionExpiredNotice() {
 		if (!this.sessionExpiredNotice) return;
 		this.sessionExpiredNotice = null;

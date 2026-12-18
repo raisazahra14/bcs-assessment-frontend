@@ -28,6 +28,7 @@
 	let showLogoutModal = $state(false);
 	let logoutDialogEl = $state<HTMLElement | null>(null);
 	let lastHydratedServerSession: typeof data.serverSession = null;
+	let lastAppliedExpiredNotice: typeof data.serverSessionExpiredNotice = null;
 	let isEndingSession = false;
 
 	const isPanduanPage = $derived(page.url.pathname === '/panduan');
@@ -62,8 +63,21 @@
 		}
 	});
 
+	$effect(() => {
+		if (!browser) return;
+		const notice = data.serverSessionExpiredNotice;
+		if (!notice || notice === lastAppliedExpiredNotice) return;
+		lastAppliedExpiredNotice = notice;
+		assessment.applyServerSessionExpiredNotice(notice);
+	});
+
 	onMount(async () => {
-		if (!USE_MOCK_API && !data.serverSession && !assessment.sessionHydrated) {
+		if (
+			!USE_MOCK_API &&
+			!data.serverSession &&
+			!data.serverSessionExpiredNotice &&
+			!assessment.sessionHydrated
+		) {
 			try {
 				const session = await assessmentApi.getSession();
 				if (session) {

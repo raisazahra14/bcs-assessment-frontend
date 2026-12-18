@@ -1,3 +1,4 @@
+import type { ServerSessionExpiredPayload } from '$lib/server/serverSession';
 import type { ParticipantSessionDto } from '$lib/types/assessment';
 
 declare global {
@@ -9,6 +10,7 @@ declare global {
 		interface Locals {
 			session: ParticipantSessionDto | null;
 			hasSessionCookie: boolean;
+			sessionExpiredNotice?: ServerSessionExpiredPayload | null;
 		}
 		// interface PageData {}
 		// interface PageState {}

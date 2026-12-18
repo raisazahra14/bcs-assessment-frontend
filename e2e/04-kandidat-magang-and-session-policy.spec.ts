@@ -130,19 +130,14 @@ test.describe('04. Kandidat — Magang & 2-Hour Session Quota Policies', () => {
 		await page.waitForURL('**/login');
 		await expect(page.getByText(/masih memiliki 2 kali kesempatan login ulang/i)).toBeVisible();
 
-		// Session 2
+		// Session 2: test SSR hard-reload / direct URL navigation when 2h session expired
 		await loginWithServerCaptcha(page, account.username, account.password);
 		expect(getParticipantDbSnapshot(account.username).participant.session_count).toBe(2);
 
 		expireParticipantSessionInDb(account.username, 60);
-		const [exp2] = await Promise.all([
-			page.waitForResponse(
-				(res) => res.url().includes('/api/tests/papi') && res.request().method() === 'GET'
-			),
-			page.locator('a[href="/tes/papi"]').click()
-		]);
-		expect(exp2.status()).toBe(401);
+		await page.goto('/tes/papi');
 		await page.waitForURL('**/login');
+		await expect(page.getByText('Sesi Asesmen Berakhir (Batas 2 Jam)')).toBeVisible();
 		await expect(page.getByText(/masih memiliki 1 kali kesempatan login ulang/i)).toBeVisible();
 
 		// Session 3 (final allowed session)

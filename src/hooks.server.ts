@@ -8,8 +8,37 @@ import {
 	proxyApiRequest,
 	resolveProxyBackendBase
 } from '$lib/server/apiProxy';
-import { resolveServerSession } from '$lib/server/serverSession';
+import {
+	resolveServerSessionDetailed,
+	type ServerSessionExpiredPayload
+} from '$lib/server/serverSession';
 import type { TestId } from '$lib/types/assessment';
+
+const EXPIRED_NOTICE_COOKIE = 'bcs_session_expired_notice';
+
+function parseExpiredNoticeCookie(raw?: string): ServerSessionExpiredPayload | null {
+	if (!raw) return null;
+	try {
+		const parsed = JSON.parse(raw) as Partial<ServerSessionExpiredPayload> | null;
+		if (
+			parsed &&
+			typeof parsed.message === 'string' &&
+			typeof parsed.locked === 'boolean' &&
+			typeof parsed.remainingSessions === 'number' &&
+			typeof parsed.expiredAt === 'string'
+		) {
+			return {
+				message: parsed.message,
+				locked: parsed.locked,
+				remainingSessions: parsed.remainingSessions,
+				expiredAt: parsed.expiredAt
+			};
+		}
+	} catch {
+		return null;
+	}
+	return null;
+}
 
 const SECURITY_HEADERS: Record<string, string> = {
 	'X-Frame-Options': 'DENY',
@@ -56,10 +85,40 @@ export const handle: Handle = async ({ event, resolve }) => {
 	const sessionCookie = event.cookies.get(cookieName);
 	event.locals.hasSessionCookie = Boolean(sessionCookie);
 	event.locals.session = null;
+	event.locals.sessionExpiredNotice = null;
+
+	if (event.url.pathname === '/login') {
+		const rawFlash = event.cookies.get(EXPIRED_NOTICE_COOKIE);
+		if (rawFlash) {
+			event.cookies.delete(EXPIRED_NOTICE_COOKIE, { path: '/' });
+			event.locals.sessionExpiredNotice = parseExpiredNoticeCookie(rawFlash);
+		}
+	}
 
 	if (sessionCookie && backendBase) {
 		const cookieHeader = event.request.headers.get('cookie') ?? '';
-		event.locals.session = await resolveServerSession(cookieHeader, backendBase, globalThis.fetch);
+		const resolved = await resolveServerSessionDetailed(
+			cookieHeader,
+			backendBase,
+			globalThis.fetch
+		);
+		event.locals.session = resolved.session;
+
+		if (resolved.expiredNotice) {
+			event.cookies.delete(cookieName, { path: '/' });
+			event.locals.hasSessionCookie = false;
+			if (event.url.pathname !== '/login') {
+				event.cookies.set(EXPIRED_NOTICE_COOKIE, JSON.stringify(resolved.expiredNotice), {
+					path: '/',
+					httpOnly: true,
+					sameSite: 'lax',
+					maxAge: 60,
+					secure: event.url.protocol === 'https:'
+				});
+				redirect(303, '/login');
+			}
+			event.locals.sessionExpiredNotice = resolved.expiredNotice;
+		}
 	}
 
 	const { pathname } = event.url;
