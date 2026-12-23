@@ -11,6 +11,18 @@ export interface ServerSessionExpiredPayload {
 export interface ServerSessionResolution {
 	session: ParticipantSessionDto | null;
 	expiredNotice: ServerSessionExpiredPayload | null;
+	authErrorMessage?: string;
+}
+
+function parseInactiveAccountMessage(raw: unknown): string | null {
+	if (!raw || typeof raw !== 'object') return null;
+	const record = raw as Record<string, unknown>;
+	if (record.code !== 'ACCOUNT_INACTIVE') return null;
+	const message =
+		typeof record.message === 'string' && record.message.trim()
+			? record.message.trim()
+			: 'Akun Anda sedang tidak aktif. Silakan hubungi Tim HR.';
+	return message;
 }
 
 function parseExpiredNotice(raw: unknown): ServerSessionExpiredPayload | null {
@@ -63,7 +75,15 @@ export async function resolveServerSessionDetailed(
 		if (res.status === 401) {
 			try {
 				const errBody = (await res.json()) as unknown;
-				return { session: null, expiredNotice: parseExpiredNotice(errBody) };
+				const expiredNotice = parseExpiredNotice(errBody);
+				if (expiredNotice) {
+					return { session: null, expiredNotice };
+				}
+				const authErrorMessage = parseInactiveAccountMessage(errBody);
+				if (authErrorMessage) {
+					return { session: null, expiredNotice: null, authErrorMessage };
+				}
+				return { session: null, expiredNotice: null };
 			} catch {
 				return { session: null, expiredNotice: null };
 			}
@@ -86,6 +106,8 @@ export async function resolveServerSessionDetailed(
 			session: {
 				username: payload.username,
 				participantType: payload.participantType,
+				hasSchedule: payload.hasSchedule,
+				scheduleMessage: payload.scheduleMessage,
 				participantConfig: normalizedConfig,
 				progress: payload.progress,
 				submission: payload.submission,

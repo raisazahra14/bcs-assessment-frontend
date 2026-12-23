@@ -170,6 +170,8 @@ export const mockAssessmentApi: AssessmentApiClient = {
 		activeMockSession = {
 			username: resolvedUsername,
 			participantType,
+			hasSchedule: true,
+			scheduleMessage: null,
 			participantConfig,
 			serverNow,
 			sessionExpiresAt
@@ -178,6 +180,8 @@ export const mockAssessmentApi: AssessmentApiClient = {
 		return {
 			username: resolvedUsername,
 			participantType,
+			hasSchedule: true,
+			scheduleMessage: null,
 			participantConfig,
 			serverNow,
 			sessionExpiresAt

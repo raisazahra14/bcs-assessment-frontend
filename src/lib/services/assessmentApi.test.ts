@@ -65,6 +65,8 @@ describe('assessmentApi backend-ready adapter', () => {
 			password: 'bcs-assessment-2026'
 		});
 		expect(demoOk.participantType).toBe('kandidat-karyawan');
+		expect(demoOk.hasSchedule).toBe(true);
+		expect(demoOk.scheduleMessage).toBeNull();
 
 		await expect(
 			assessmentApi.login({

@@ -40,6 +40,7 @@
 	let isSubmitting = $state(false);
 	let turnstileEl = $state<HTMLElement | null>(null);
 	let turnstileWidgetId = $state<string | null>(null);
+	const activeErrorMsg = $derived(errorMsg || assessment.authErrorNotice || '');
 
 	function getTurnstile(): TurnstileApi | undefined {
 		return (globalThis as unknown as { turnstile?: TurnstileApi }).turnstile;
@@ -130,12 +131,15 @@
 		password = account.password;
 		selectedDemoType = account.type;
 		errorMsg = '';
+		assessment.clearAuthErrorNotice();
 	}
 
 	async function handleSubmit(e: Event) {
 		e.preventDefault();
 		if (isSubmitting) return;
 		errorMsg = '';
+		assessment.clearSessionExpiredNotice();
+		assessment.clearAuthErrorNotice();
 
 		if (!username.trim() || !password.trim()) {
 			errorMsg = 'Username dan kata sandi wajib diisi.';
@@ -249,19 +253,40 @@
 			</div>
 		{/if}
 
-		{#if errorMsg}
-			<div class="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center gap-2.5">
-				<span class="material-symbols-outlined text-lg text-rose-500 dark:text-rose-400">error</span>
-				<span>{errorMsg}</span>
+		{#if activeErrorMsg}
+			<div
+				role="alert"
+				class="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-500/40 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center gap-2.5"
+			>
+				<span class="material-symbols-outlined text-lg text-rose-500 dark:text-rose-400 shrink-0">error</span>
+				<span>{activeErrorMsg}</span>
 			</div>
 		{/if}
+
+		<!-- Account Login Guide -->
+		<div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/70 space-y-1.5 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+			<div class="flex items-start gap-2">
+				<span class="material-symbols-outlined text-base text-indigo-500 dark:text-indigo-400 mt-0.5 shrink-0">badge</span>
+				<p>
+					<strong class="text-slate-800 dark:text-slate-100">Karyawan Internal:</strong>
+					masuk menggunakan <strong class="text-slate-800 dark:text-slate-100">email &amp; kata sandi akun Presensi / BCS Academy</strong>.
+				</p>
+			</div>
+			<div class="flex items-start gap-2">
+				<span class="material-symbols-outlined text-base text-purple-500 dark:text-purple-400 mt-0.5 shrink-0">person_check</span>
+				<p>
+					<strong class="text-slate-800 dark:text-slate-100">Kandidat Eksternal:</strong>
+					masuk menggunakan <strong class="text-slate-800 dark:text-slate-100">akun yang diberikan oleh Tim HR</strong>.
+				</p>
+			</div>
+		</div>
 
 		<!-- Login Form -->
 		<form onsubmit={handleSubmit} class="space-y-4">
 			<!-- Username -->
 			<div>
 				<label for="username" class="block text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
-					Username / Email Undangan
+					Email Presensi / Username Akun
 				</label>
 				<div class="relative">
 					<span class="material-symbols-outlined absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-slate-500 text-lg">person</span>
@@ -269,10 +294,13 @@
 						id="username"
 						type="text"
 						bind:value={username}
-						oninput={() => (selectedDemoType = undefined)}
+						oninput={() => {
+							selectedDemoType = undefined;
+							assessment.clearAuthErrorNotice();
+						}}
 						required
 						autocomplete="username"
-						placeholder="nama.kandidat@email.com"
+						placeholder="nama@bcs-logistics.co.id atau username HR"
 						class="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 focus:border-indigo-500 rounded-2xl py-3 pl-11 pr-4 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all font-medium"
 					/>
 				</div>
@@ -289,9 +317,10 @@
 						id="password"
 						type={showPassword ? 'text' : 'password'}
 						bind:value={password}
+						oninput={() => assessment.clearAuthErrorNotice()}
 						required
 						autocomplete="current-password"
-						placeholder="Masukkan kata sandi asesmen"
+						placeholder="Masukkan kata sandi akun Anda"
 						class="w-full bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 focus:border-indigo-500 rounded-2xl py-3 pl-11 pr-11 text-sm text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 transition-all font-medium"
 					/>
 					<button

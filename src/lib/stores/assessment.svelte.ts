@@ -50,9 +50,12 @@ interface SessionState {
 	username: string;
 	hasAgreedGuidelines: boolean;
 	participantType?: ParticipantType;
+	hasSchedule?: boolean;
+	scheduleMessage?: string | null;
 	sessionConfig?: ParticipantConfig | null;
 	sessionExpiresAt?: number | null;
 	sessionExpiredNotice?: SessionExpiredNotice | null;
+	authErrorNotice?: string | null;
 }
 
 interface PersistedState {
@@ -101,11 +104,14 @@ class AssessmentStore {
 	username = $state('');
 	hasAgreedGuidelines = $state(false);
 	participantType = $state<ParticipantType>('kandidat-magang');
+	hasSchedule = $state(true);
+	scheduleMessage = $state<string | null>(null);
 	sessionConfig = $state<ParticipantConfig | null>(null);
 	sessionHydrated = $state(false);
 	serverClockOffsetMs = $state(0);
 	sessionExpiresAt = $state<number | null>(null);
 	sessionExpiredNotice = $state<SessionExpiredNotice | null>(null);
+	authErrorNotice = $state<string | null>(null);
 	sessionQuotasByAccount = $state<Record<string, AccountSessionQuotaRecord>>({});
 	profileOverrides = $state<Record<ParticipantType, Record<string, string>>>({
 		karyawan: {},
@@ -171,18 +177,36 @@ class AssessmentStore {
 					if (isValidParticipantType(parsedSession.participantType)) {
 						this.participantType = parsedSession.participantType;
 					}
+					if (typeof parsedSession.hasSchedule === 'boolean') {
+						this.hasSchedule = parsedSession.hasSchedule;
+					}
+					if (
+						typeof parsedSession.scheduleMessage === 'string' ||
+						parsedSession.scheduleMessage === null
+					) {
+						this.scheduleMessage = parsedSession.scheduleMessage;
+					}
 					if (isValidParticipantConfig(parsedSession.sessionConfig)) {
 						this.sessionConfig = parsedSession.sessionConfig;
 						this.sessionHydrated = true;
 					}
 					if (
+						this.hasSchedule &&
 						typeof parsedSession.sessionExpiresAt === 'number' &&
 						Number.isFinite(parsedSession.sessionExpiresAt)
 					) {
 						this.sessionExpiresAt = parsedSession.sessionExpiresAt;
+					} else if (!this.hasSchedule) {
+						this.sessionExpiresAt = null;
 					}
 					if (parsedSession.sessionExpiredNotice && typeof parsedSession.sessionExpiredNotice === 'object') {
 						this.sessionExpiredNotice = parsedSession.sessionExpiredNotice;
+					}
+					if (
+						typeof parsedSession.authErrorNotice === 'string' ||
+						parsedSession.authErrorNotice === null
+					) {
+						this.authErrorNotice = parsedSession.authErrorNotice;
 					}
 				}
 			} catch {
@@ -199,9 +223,12 @@ class AssessmentStore {
 				username: this.username,
 				hasAgreedGuidelines: this.hasAgreedGuidelines,
 				participantType: this.participantType,
+				hasSchedule: this.hasSchedule,
+				scheduleMessage: this.scheduleMessage,
 				sessionConfig: this.sessionConfig,
 				sessionExpiresAt: this.sessionExpiresAt,
-				sessionExpiredNotice: this.sessionExpiredNotice
+				sessionExpiredNotice: this.sessionExpiredNotice,
+				authErrorNotice: this.authErrorNotice
 			};
 			sessionStorage.setItem(SESSION_KEY, JSON.stringify(sessionPayload));
 		} catch {
@@ -286,22 +313,27 @@ class AssessmentStore {
 	}
 
 	hydrateSession(session: ParticipantSessionDto) {
+		const hasSchedule = session.hasSchedule !== false;
 		this.isLoggedIn = true;
 		this.hasAgreedGuidelines = true;
 		this.username = session.username;
 		this.participantType = session.participantType;
+		this.hasSchedule = hasSchedule;
+		this.scheduleMessage = hasSchedule
+			? null
+			: session.scheduleMessage?.trim() || 'Anda tidak memiliki jadwal assessment/psikolog.';
 		this.sessionConfig = session.participantConfig;
 		this.sessionHydrated = true;
 		this.syncServerClock(session.serverNow);
 		this.mergeRemoteProgress(session.participantType, session.progress, session.submission);
 		const accountKey = normalizeSessionAccountKey(session.username);
-		if (accountKey && !this.sessionQuotasByAccount[accountKey]) {
+		if (hasSchedule && accountKey && !this.sessionQuotasByAccount[accountKey]) {
 			this.sessionQuotasByAccount = {
 				...this.sessionQuotasByAccount,
 				[accountKey]: recordSessionStart(undefined, session.participantType)
 			};
 		}
-		if (this.submittedByParticipant[session.participantType]) {
+		if (!hasSchedule || this.submittedByParticipant[session.participantType]) {
 			this.sessionExpiresAt = null;
 		} else {
 			this.sessionExpiresAt = resolveAuthoritativeDeadline({
@@ -312,14 +344,20 @@ class AssessmentStore {
 			});
 		}
 		this.sessionExpiredNotice = null;
+		this.authErrorNotice = null;
 		this.persist();
 	}
 
 	hydrateFromLogin(res: LoginResponse) {
+		const hasSchedule = res.hasSchedule !== false;
 		this.isLoggedIn = true;
 		this.hasAgreedGuidelines = true;
 		this.username = res.username.trim();
 		this.participantType = res.participantType;
+		this.hasSchedule = hasSchedule;
+		this.scheduleMessage = hasSchedule
+			? null
+			: res.scheduleMessage?.trim() || 'Anda tidak memiliki jadwal assessment/psikolog.';
 		if (res.participantConfig) {
 			this.sessionConfig = res.participantConfig;
 		} else if (res.assignedTestIds && res.assignedTestIds.length > 0) {
@@ -342,13 +380,13 @@ class AssessmentStore {
 		}
 		this.mergeRemoteProgress(res.participantType, res.progress, res.submission);
 		const accountKey = normalizeSessionAccountKey(this.username);
-		if (accountKey) {
+		if (hasSchedule && accountKey) {
 			this.sessionQuotasByAccount = {
 				...this.sessionQuotasByAccount,
 				[accountKey]: recordSessionStart(this.sessionQuotasByAccount[accountKey], res.participantType)
 			};
 		}
-		if (this.submittedByParticipant[res.participantType]) {
+		if (!hasSchedule || this.submittedByParticipant[res.participantType]) {
 			this.sessionExpiresAt = null;
 		} else {
 			this.sessionExpiresAt = resolveAuthoritativeDeadline({
@@ -358,6 +396,7 @@ class AssessmentStore {
 			});
 		}
 		this.sessionExpiredNotice = null;
+		this.authErrorNotice = null;
 		this.persist();
 	}
 
@@ -384,7 +423,7 @@ class AssessmentStore {
 		message?: string;
 		details?: unknown;
 	}): SessionExpiredNotice | null {
-		if (!this.isLoggedIn) return null;
+		if (!this.isLoggedIn || (!this.hasSchedule && !serverOverride)) return null;
 		const expiredType = this.participantType;
 		if (this.submittedByParticipant[expiredType]) return null;
 
@@ -436,11 +475,14 @@ class AssessmentStore {
 		this.isLoggedIn = false;
 		this.hasAgreedGuidelines = true;
 		this.username = '';
+		this.hasSchedule = true;
+		this.scheduleMessage = null;
 		this.sessionConfig = null;
 		this.sessionHydrated = false;
 		this.sessionExpiresAt = null;
 		this.serverClockOffsetMs = 0;
 		this.sessionExpiredNotice = notice;
+		this.authErrorNotice = null;
 		this.persist();
 		return notice;
 	}
@@ -465,6 +507,8 @@ class AssessmentStore {
 		this.isLoggedIn = false;
 		this.hasAgreedGuidelines = true;
 		this.username = '';
+		this.hasSchedule = true;
+		this.scheduleMessage = null;
 		this.sessionConfig = null;
 		this.sessionHydrated = false;
 		this.sessionExpiresAt = null;
@@ -477,7 +521,43 @@ class AssessmentStore {
 			remainingSessions: payload.remainingSessions,
 			expiredAt: payload.expiredAt
 		};
+		this.authErrorNotice = null;
 		this.persist();
+	}
+
+	markNoAssessmentSchedule(message?: string) {
+		if (!this.isLoggedIn) return;
+		this.hasSchedule = false;
+		this.scheduleMessage = message?.trim() || 'Anda tidak memiliki jadwal assessment/psikolog.';
+		this.sessionExpiresAt = null;
+		if (this.sessionConfig) {
+			this.sessionConfig = {
+				...this.sessionConfig,
+				tests: []
+			};
+		}
+		this.persist();
+	}
+
+	applyAuthErrorNotice(message: string) {
+		this.isLoggedIn = false;
+		this.hasAgreedGuidelines = true;
+		this.username = '';
+		this.hasSchedule = true;
+		this.scheduleMessage = null;
+		this.sessionConfig = null;
+		this.sessionHydrated = false;
+		this.sessionExpiresAt = null;
+		this.serverClockOffsetMs = 0;
+		this.sessionExpiredNotice = null;
+		this.authErrorNotice = message.trim() || 'Akun Anda sedang tidak aktif.';
+		this.persist();
+	}
+
+	clearAuthErrorNotice() {
+		if (!this.authErrorNotice) return;
+		this.authErrorNotice = null;
+		this.persistSession();
 	}
 
 	clearSessionExpiredNotice() {
@@ -491,10 +571,13 @@ class AssessmentStore {
 		this.isLoggedIn = false;
 		this.hasAgreedGuidelines = keepGuidelines;
 		this.username = '';
+		this.hasSchedule = true;
+		this.scheduleMessage = null;
 		this.sessionConfig = null;
 		this.sessionHydrated = false;
 		this.sessionExpiresAt = null;
 		this.serverClockOffsetMs = 0;
+		this.authErrorNotice = null;
 		if (keepGuidelines) {
 			this.persistSession();
 		} else if (browser) {
@@ -548,7 +631,7 @@ class AssessmentStore {
 	}
 
 	updateProfileField(type: ParticipantType, label: string, value: string) {
-		if (this.submittedByParticipant[type]) return;
+		if (!this.hasSchedule || this.submittedByParticipant[type]) return;
 		const baseField =
 			this.sessionConfig && this.sessionConfig.type === type
 				? this.sessionConfig.fields.find((f) => f.label === label)
@@ -601,6 +684,7 @@ class AssessmentStore {
 	}
 
 	isTestAssigned(testId: TestId, type: ParticipantType = this.participantType): boolean {
+		if (!this.hasSchedule) return false;
 		const tests =
 			this.sessionConfig && this.sessionConfig.type === type ? this.sessionConfig.tests : [];
 		return tests.some((t) => t.id === testId);
@@ -751,10 +835,13 @@ class AssessmentStore {
 		this.isLoggedIn = false;
 		this.username = '';
 		this.hasAgreedGuidelines = false;
+		this.hasSchedule = true;
+		this.scheduleMessage = null;
 		this.sessionConfig = null;
 		this.sessionHydrated = false;
 		this.sessionExpiresAt = null;
 		this.sessionExpiredNotice = null;
+		this.authErrorNotice = null;
 		this.serverClockOffsetMs = 0;
 		this.participantType = fresh.participantType;
 		this.profileOverrides = fresh.profileOverrides;

@@ -39,6 +39,46 @@ describe('httpAssessmentApi', () => {
 		expect(res.participantConfig?.tests.map((t) => t.id)).toEqual(['kraepelin', 'cfit']);
 	});
 
+	it('preserves hasSchedule=false, scheduleMessage, and empty tests for unscheduled Presensi employee login', async () => {
+		const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+			jsonResponse({
+				username: 'budi@bcs-logistics.co.id',
+				participantType: 'karyawan',
+				hasSchedule: false,
+				scheduleMessage: 'Anda tidak memiliki jadwal assessment/psikolog.',
+				serverNow: '2026-12-22T04:00:00.000Z',
+				participantConfig: {
+					type: 'karyawan',
+					label: 'Karyawan (Internal)',
+					shortLabel: 'Karyawan',
+					code: 'BCS-EMP-UNSCH-12',
+					roleDescription: 'Sesi Asesmen PT Buana Centra Swakarsa',
+					fields: [{ label: 'Nama Lengkap', value: 'Budi', type: 'text' }],
+					tests: []
+				},
+				progress: {},
+				submission: null
+			})
+		);
+
+		const api = createHttpAssessmentApi({
+			baseUrl: 'https://api.example.com',
+			fetchFn: fetchMock
+		});
+
+		const res = await api.login({
+			username: 'budi@bcs-logistics.co.id',
+			password: 'secret',
+			captchaToken: '123456',
+			captchaChallengeId: 'ch-2'
+		});
+
+		expect(res.hasSchedule).toBe(false);
+		expect(res.scheduleMessage).toBe('Anda tidak memiliki jadwal assessment/psikolog.');
+		expect(res.participantConfig?.tests).toEqual([]);
+		expect(res.sessionExpiresAt).toBeUndefined();
+	});
+
 	it('returns null when getSession receives HTTP 401 and invokes onUnauthorized', async () => {
 		const onUnauthorized = vi.fn();
 		const fetchMock = vi
@@ -311,6 +351,96 @@ describe('httpAssessmentApi', () => {
 			name: 'ApiError',
 			status: 0,
 			code: 'NETWORK_ERROR'
+		});
+	});
+
+	it('throws ApiError 403 NO_ASSESSMENT_SCHEDULE and invokes onForbidden on guarded endpoints', async () => {
+		const onForbidden = vi.fn();
+		const message = 'Anda tidak memiliki jadwal assessment/psikolog.';
+		const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () =>
+			jsonResponse({ message, code: 'NO_ASSESSMENT_SCHEDULE' }, 403, 'Forbidden')
+		);
+
+		const api = createHttpAssessmentApi({
+			baseUrl: 'https://api.example.com',
+			fetchFn: fetchMock,
+			onForbidden
+		});
+
+		await expect(api.getKraepelinBank()).rejects.toMatchObject({
+			name: 'ApiError',
+			status: 403,
+			code: 'NO_ASSESSMENT_SCHEDULE',
+			message
+		});
+		await expect(api.updateProfile('karyawan', { Nama: 'Budi' })).rejects.toMatchObject({
+			name: 'ApiError',
+			status: 403,
+			code: 'NO_ASSESSMENT_SCHEDULE',
+			message
+		});
+		await expect(
+			api.finalizeAssessment({
+				participantType: 'karyawan',
+				username: 'budi@bcs-logistics.co.id',
+				candidateName: 'Budi',
+				candidateCode: 'BCS-EMP-UNSCH-12',
+				profile: {},
+				completedTests: [],
+				testAnswers: {}
+			})
+		).rejects.toMatchObject({
+			name: 'ApiError',
+			status: 403,
+			code: 'NO_ASSESSMENT_SCHEDULE',
+			message
+		});
+
+		expect(onForbidden).toHaveBeenCalledTimes(3);
+		for (const call of onForbidden.mock.calls) {
+			expect(call[0]).toBeInstanceOf(ApiError);
+			expect(call[0]).toMatchObject({
+				status: 403,
+				code: 'NO_ASSESSMENT_SCHEDULE',
+				message
+			});
+		}
+	});
+
+	it('handles 401 ACCOUNT_INACTIVE differently on login vs authenticated endpoints', async () => {
+		const onUnauthorized = vi.fn();
+		const message = 'Akun Presensi atau status karyawan Anda tidak aktif.';
+		const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () =>
+			jsonResponse({ message, code: 'ACCOUNT_INACTIVE' }, 401, 'Unauthorized')
+		);
+
+		const api = createHttpAssessmentApi({
+			baseUrl: 'https://api.example.com',
+			fetchFn: fetchMock,
+			onUnauthorized
+		});
+
+		await expect(
+			api.login({ username: 'nonaktif@bcs-logistics.co.id', password: 'secret' })
+		).rejects.toMatchObject({
+			name: 'ApiError',
+			status: 401,
+			code: 'ACCOUNT_INACTIVE',
+			message
+		});
+		expect(onUnauthorized).not.toHaveBeenCalled();
+
+		await expect(api.getCfitPackage()).rejects.toMatchObject({
+			name: 'ApiError',
+			status: 401,
+			code: 'ACCOUNT_INACTIVE',
+			message
+		});
+		expect(onUnauthorized).toHaveBeenCalledTimes(1);
+		expect(onUnauthorized.mock.calls[0][0]).toMatchObject({
+			status: 401,
+			code: 'ACCOUNT_INACTIVE',
+			message
 		});
 	});
 });

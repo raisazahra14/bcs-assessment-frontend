@@ -42,15 +42,23 @@ export interface AssessmentApiClient {
 export { ApiError, createHttpAssessmentApi, normalizeParticipantConfig, normalizeProxyMediaUrl };
 
 let unauthorizedHandler: ((error: ApiError) => void) | null = null;
+let forbiddenHandler: ((error: ApiError) => void) | null = null;
 
 export function setUnauthorizedHandler(handler: ((error: ApiError) => void) | null): void {
 	unauthorizedHandler = handler;
+}
+
+export function setForbiddenHandler(handler: ((error: ApiError) => void) | null): void {
+	forbiddenHandler = handler;
 }
 
 const httpApi = createHttpAssessmentApi({
 	baseUrl: API_BASE_URL,
 	onUnauthorized: (error) => {
 		unauthorizedHandler?.(error);
+	},
+	onForbidden: (error) => {
+		forbiddenHandler?.(error);
 	}
 });
 

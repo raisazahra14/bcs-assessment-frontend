@@ -16,7 +16,11 @@
 	import { VALID_TEST_IDS } from '$lib/config/testCatalog';
 	import { theme } from '$lib/theme.svelte';
 	import { assessment } from '$lib/stores/assessment.svelte';
-	import { assessmentApi, setUnauthorizedHandler } from '$lib/services/assessmentApi';
+	import {
+		assessmentApi,
+		setForbiddenHandler,
+		setUnauthorizedHandler
+	} from '$lib/services/assessmentApi';
 	import { attachDialogFocusTrap, computeRemainingSeconds, startWallClockTicker } from '$lib/utils/exam';
 	import type { TestId } from '$lib/types/assessment';
 	import type { LayoutProps } from './$types';
@@ -29,6 +33,7 @@
 	let logoutDialogEl = $state<HTMLElement | null>(null);
 	let lastHydratedServerSession: typeof data.serverSession = null;
 	let lastAppliedExpiredNotice: typeof data.serverSessionExpiredNotice = null;
+	let lastAppliedAuthError: typeof data.serverAuthErrorMessage = null;
 	let isEndingSession = false;
 
 	const isPanduanPage = $derived(page.url.pathname === '/panduan');
@@ -42,6 +47,9 @@
 	);
 	const isLockedExamRoute = $derived(
 		canAccessDashboard && isExamPage && Boolean(assessment.activeSubmission)
+	);
+	const isBlockedUnscheduledExamRoute = $derived(
+		canAccessDashboard && isExamPage && !assessment.hasSchedule
 	);
 	const showDashboardShell = $derived(
 		canAccessDashboard && !isPanduanPage && !isLoginPage && !isExamPage
@@ -69,6 +77,14 @@
 		if (!notice || notice === lastAppliedExpiredNotice) return;
 		lastAppliedExpiredNotice = notice;
 		assessment.applyServerSessionExpiredNotice(notice);
+	});
+
+	$effect(() => {
+		if (!browser) return;
+		const msg = data.serverAuthErrorMessage;
+		if (!msg || msg === lastAppliedAuthError) return;
+		lastAppliedAuthError = msg;
+		assessment.applyAuthErrorNotice(msg);
 	});
 
 	onMount(async () => {
@@ -103,6 +119,8 @@
 					message: error.message,
 					details: error.details
 				});
+			} else if (error.code === 'ACCOUNT_INACTIVE') {
+				assessment.applyAuthErrorNotice(error.message);
 			} else {
 				assessment.clearSession({ keepGuidelines: true });
 			}
@@ -110,8 +128,16 @@
 				isEndingSession = false;
 			});
 		});
+		setForbiddenHandler((error) => {
+			if (error.code !== 'NO_ASSESSMENT_SCHEDULE') return;
+			assessment.markNoAssessmentSchedule(error.message);
+			if (page.url.pathname !== '/') {
+				void goto('/', { replaceState: true });
+			}
+		});
 		return () => {
 			setUnauthorizedHandler(null);
+			setForbiddenHandler(null);
 		};
 	});
 
@@ -125,7 +151,7 @@
 				return;
 			}
 			if (path.startsWith('/tes/')) {
-				if (assessment.activeSubmission) {
+				if (assessment.activeSubmission || !assessment.hasSchedule) {
 					goto('/', { replaceState: true });
 					return;
 				}
@@ -160,7 +186,14 @@
 	});
 
 	function handleSessionExpired() {
-		if (!assessment.isLoggedIn || assessment.activeSubmission || isEndingSession) return;
+		if (
+			!assessment.isLoggedIn ||
+			assessment.activeSubmission ||
+			!assessment.hasSchedule ||
+			isEndingSession
+		) {
+			return;
+		}
 		const notice = assessment.expireActiveSession();
 		if (notice) {
 			isEndingSession = true;
@@ -184,7 +217,12 @@
 
 	$effect(() => {
 		if (!browser) return;
-		if (!canAccessDashboard || assessment.activeSubmission || assessment.sessionExpiresAt === null) {
+		if (
+			!canAccessDashboard ||
+			assessment.activeSubmission ||
+			!assessment.hasSchedule ||
+			assessment.sessionExpiresAt === null
+		) {
 			return;
 		}
 		const stopTicker = startWallClockTicker(
@@ -326,6 +364,27 @@
 					</a>
 				</section>
 			</div>
+		{:else if isBlockedUnscheduledExamRoute}
+			<div class="flex-1 flex items-center justify-center p-4 md:p-8">
+				<section class="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-8 text-center space-y-4 shadow-xl">
+					<div class="w-16 h-16 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/40 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+						<span class="material-symbols-outlined text-3xl">event_busy</span>
+					</div>
+					<h1 class="text-lg font-black text-slate-900 dark:text-white tracking-tight">
+						Jadwal Asesmen Belum Tersedia
+					</h1>
+					<p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+						{assessment.scheduleMessage || 'Anda tidak memiliki jadwal assessment/psikolog.'}
+					</p>
+					<a
+						href="/"
+						class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-bold shadow-md transition-all"
+					>
+						<span class="material-symbols-outlined text-base">dashboard</span>
+						<span>Kembali ke Dashboard</span>
+					</a>
+				</section>
+			</div>
 		{:else}
 			{@render children()}
 		{/if}
@@ -371,7 +430,9 @@
 					Keluar dari Sesi Asesmen?
 				</h2>
 				<p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
-					{#if hasInProgressTest}
+					{#if !assessment.hasSchedule}
+						Anda akan keluar dari akun dan kembali ke halaman Panduan.
+					{:else if hasInProgressTest}
 						Masih ada modul tes yang sedang berjalan. Keluar dari akun akan menutup sesi aktif dan menghapus draf sementara di tab ini.
 					{:else}
 						Anda akan kembali ke halaman Panduan dan perlu login ulang untuk melanjutkan sesi asesmen.

@@ -2,12 +2,16 @@
 	import { goto } from '$app/navigation';
 	import { fade } from 'svelte/transition';
 	import { ENABLE_DEV_HELPERS } from '$lib/config/env';
-	import { assessmentApi } from '$lib/services/assessmentApi';
+	import { ApiError, assessmentApi } from '$lib/services/assessmentApi';
 	import { assessment } from '$lib/stores/assessment.svelte';
 	import type { SubmissionRecord, TestId } from '$lib/types/assessment';
 	import { attachDialogFocusTrap } from '$lib/utils/exam';
 
 	const activeConfig = $derived(assessment.activeConfig);
+	const hasSchedule = $derived(assessment.hasSchedule);
+	const scheduleMessage = $derived(
+		assessment.scheduleMessage || 'Anda tidak memiliki jadwal assessment/psikolog.'
+	);
 	const profileFields = $derived(assessment.getProfileFields(assessment.participantType));
 	const completedCount = $derived(assessment.getCompletedCount(assessment.participantType));
 	const totalTests = $derived(activeConfig.tests.length);
@@ -41,7 +45,7 @@
 
 	async function handleSaveProfile(e: Event) {
 		e.preventDefault();
-		if (isSavingProfile) return;
+		if (!hasSchedule || isSavingProfile) return;
 		profileSaveError = '';
 		const errors = assessment.validateProfile(assessment.participantType);
 		profileErrors = errors;
@@ -59,6 +63,11 @@
 			profileSavedToast = true;
 		} catch (err) {
 			profileSavedToast = false;
+			if (err instanceof ApiError && err.code === 'NO_ASSESSMENT_SCHEDULE') {
+				showProfileEditor = false;
+				profileSaveError = '';
+				return;
+			}
 			profileSaveError =
 				err instanceof Error
 					? err.message
@@ -69,7 +78,7 @@
 	}
 
 	async function handleSubmitAssessment() {
-		if (!isAllDone || activeSubmission || isSubmittingAssessment) return;
+		if (!hasSchedule || !isAllDone || activeSubmission || isSubmittingAssessment) return;
 		const errors = assessment.validateProfile(assessment.participantType);
 		if (Object.keys(errors).length > 0) {
 			profileErrors = errors;
@@ -106,6 +115,10 @@
 				submissionModal = saved;
 			}
 		} catch (err) {
+			if (err instanceof ApiError && err.code === 'NO_ASSESSMENT_SCHEDULE') {
+				submitError = '';
+				return;
+			}
 			submitError = err instanceof Error ? err.message : 'Gagal mengirim hasil asesmen.';
 		} finally {
 			isSubmittingAssessment = false;
@@ -161,6 +174,11 @@
 						<span class="material-symbols-outlined text-sm">lock</span>
 						<span>Asesmen Terkirim & Terkunci</span>
 					</div>
+				{:else if !hasSchedule}
+					<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/20 text-amber-200 border border-amber-400/30 text-xs font-bold uppercase tracking-wider">
+						<span class="material-symbols-outlined text-sm">event_busy</span>
+						<span>Belum Ada Jadwal Asesmen</span>
+					</div>
 				{:else}
 					<div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-xs font-bold uppercase tracking-wider">
 						<span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
@@ -175,29 +193,57 @@
 				</p>
 			</div>
 
-			<!-- Quick KPI Badges -->
-			<div class="grid grid-cols-3 gap-3 bg-slate-900/80 backdrop-blur-md rounded-2xl p-4 border border-slate-800 text-center shrink-0">
-				<div>
-					<p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Selesai</p>
-					<p class="text-xl font-black text-emerald-400 tabular-nums">{completedCount}</p>
+			{#if hasSchedule}
+				<!-- Quick KPI Badges -->
+				<div class="grid grid-cols-3 gap-3 bg-slate-900/80 backdrop-blur-md rounded-2xl p-4 border border-slate-800 text-center shrink-0">
+					<div>
+						<p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Selesai</p>
+						<p class="text-xl font-black text-emerald-400 tabular-nums">{completedCount}</p>
+					</div>
+					<div class="border-x border-slate-800 px-3">
+						<p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Tersisa</p>
+						<p class="text-xl font-black text-amber-400 tabular-nums">{remainingCount}</p>
+					</div>
+					<div>
+						<p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Progres</p>
+						<p class="text-xl font-black text-white tabular-nums">{progressPercent}%</p>
+					</div>
 				</div>
-				<div class="border-x border-slate-800 px-3">
-					<p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Tersisa</p>
-					<p class="text-xl font-black text-amber-400 tabular-nums">{remainingCount}</p>
-				</div>
-				<div>
-					<p class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Progres</p>
-					<p class="text-xl font-black text-white tabular-nums">{progressPercent}%</p>
-				</div>
-			</div>
+			{/if}
 		</div>
 	</section>
+
+	{#if !hasSchedule}
+		<section
+			role="status"
+			class="rounded-3xl bg-amber-50 dark:bg-amber-950/35 border border-amber-200 dark:border-amber-700/60 p-6 md:p-7 shadow-sm flex flex-col sm:flex-row items-start gap-4"
+		>
+			<div class="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-900/50 border border-amber-200 dark:border-amber-700/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+				<span class="material-symbols-outlined text-2xl">event_busy</span>
+			</div>
+			<div class="space-y-1.5">
+				<h2 class="text-base md:text-lg font-black text-slate-900 dark:text-white tracking-tight">
+					Jadwal Asesmen Belum Tersedia
+				</h2>
+				<p class="text-sm font-bold text-amber-900 dark:text-amber-200 leading-relaxed">
+					{scheduleMessage}
+				</p>
+				<p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+					Apabila Anda seharusnya mengikuti sesi asesmen, silakan hubungi Tim HR / Rekrutmen PT Buana Centra Swakarsa untuk penjadwalan akun Anda.
+				</p>
+			</div>
+		</section>
+	{/if}
 
 	<!-- PARTICIPANT HEADER & RESET BAR -->
 	<div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pt-1">
 		<div>
 			<h2 class="text-lg font-black text-slate-900 dark:text-white tracking-tight">Dashboard Asesmen Peserta</h2>
-			<p class="text-xs text-slate-500 dark:text-slate-400">Periksa data diri dan selesaikan seluruh modul asesmen yang ditetapkan untuk akun Anda.</p>
+			<p class="text-xs text-slate-500 dark:text-slate-400">
+				{hasSchedule
+					? 'Periksa data diri dan selesaikan seluruh modul asesmen yang ditetapkan untuk akun Anda.'
+					: 'Akun karyawan Anda berhasil diverifikasi melalui sistem Presensi BCS.'}
+			</p>
 		</div>
 
 		{#if ENABLE_DEV_HELPERS}
@@ -217,10 +263,16 @@
 	<section aria-labelledby="section-data-diri" class="bg-white dark:bg-slate-900/90 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-6 shadow-sm space-y-4">
 		<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
 			<div class="flex items-center gap-3">
-				<span class="w-8 h-8 rounded-xl bg-indigo-600 text-white inline-flex items-center justify-center font-black text-xs shrink-0">1</span>
+				{#if hasSchedule}
+					<span class="w-8 h-8 rounded-xl bg-indigo-600 text-white inline-flex items-center justify-center font-black text-xs shrink-0">1</span>
+				{:else}
+					<span class="w-8 h-8 rounded-xl bg-indigo-600 text-white inline-flex items-center justify-center shrink-0">
+						<span class="material-symbols-outlined text-base">badge</span>
+					</span>
+				{/if}
 				<div>
 					<h3 id="section-data-diri" class="text-base font-black text-slate-900 dark:text-white tracking-tight">
-						Verifikasi Data Diri
+						{hasSchedule ? 'Verifikasi Data Diri' : 'Identitas Karyawan'}
 					</h3>
 					<p class="text-xs text-slate-500 dark:text-slate-400">
 						Kategori: <strong class="text-indigo-600 dark:text-indigo-400">{activeConfig.label}</strong> • {profileFields.length} Kolom Identitas
@@ -228,7 +280,12 @@
 				</div>
 			</div>
 
-			{#if activeSubmission}
+			{#if !hasSchedule}
+				<span class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-xs font-bold self-start sm:self-auto">
+					<span class="material-symbols-outlined text-base">visibility</span>
+					<span>Data Profil (Hanya Lihat)</span>
+				</span>
+			{:else if activeSubmission}
 				<span class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-xs font-bold self-start sm:self-auto">
 					<span class="material-symbols-outlined text-base">lock</span>
 					<span>Data Terkunci</span>
@@ -249,12 +306,21 @@
 			{/if}
 		</div>
 
-		{#if !showProfileEditor || activeSubmission}
+		{#if !hasSchedule}
+			<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 pt-1">
+				{#each profileFields as field}
+					<div class="px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800/80">
+						<p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{field.label}</p>
+						<p class="text-xs font-bold text-slate-800 dark:text-slate-200 truncate mt-0.5 {field.label === 'Participant ID' ? 'font-mono' : ''}">{field.value || '-'}</p>
+					</div>
+				{/each}
+			</div>
+		{:else if !showProfileEditor || activeSubmission}
 			<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
 				{#each profileFields.slice(0, 4) as field}
 					<div class="px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800/80">
 						<p class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">{field.label}</p>
-						<p class="text-xs font-bold text-slate-800 dark:text-slate-200 truncate mt-0.5 {field.label === 'Participant ID' ? 'font-mono' : ''}">{field.value}</p>
+						<p class="text-xs font-bold text-slate-800 dark:text-slate-200 truncate mt-0.5 {field.label === 'Participant ID' ? 'font-mono' : ''}">{field.value || '-'}</p>
 					</div>
 				{/each}
 			</div>
@@ -287,6 +353,9 @@
 									}}
 									class="w-full bg-slate-50 dark:bg-slate-800/80 border {fieldError ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500/20' : 'border-slate-200 dark:border-slate-700 focus:border-indigo-500 focus:ring-indigo-500/20'} rounded-2xl py-2.5 px-3.5 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-2 font-medium cursor-pointer"
 								>
+									{#if !field.options.includes(field.value)}
+										<option value="">-- Pilih {field.label} --</option>
+									{/if}
 									{#each field.options as option}
 										<option value={option}>{option}</option>
 									{/each}
@@ -370,6 +439,7 @@
 		{/if}
 	</section>
 
+	{#if hasSchedule}
 	<!-- STEP 2: PAKET SOAL ASESMEN -->
 	<section aria-labelledby="section-paket-soal" class="space-y-4">
 		<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -566,6 +636,7 @@
 			</button>
 		{/if}
 	</section>
+	{/if}
 </div>
 {:else}
 	<div class="min-h-screen flex items-center justify-center p-4">

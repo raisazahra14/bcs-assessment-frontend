@@ -265,6 +265,8 @@ export interface SessionExpiredNotice {
 export interface ParticipantSessionDto {
 	username: string;
 	participantType: ParticipantType;
+	hasSchedule?: boolean;
+	scheduleMessage?: string | null;
 	participantConfig: ParticipantConfig;
 	progress?: Partial<Record<TestId, TestProgressRecord>>;
 	submission?: SubmissionRecord | null;
@@ -283,6 +285,8 @@ export interface LoginRequest {
 export interface LoginResponse {
 	username: string;
 	participantType: ParticipantType;
+	hasSchedule?: boolean;
+	scheduleMessage?: string | null;
 	token?: string;
 	participantConfig?: ParticipantConfig;
 	assignedTestIds?: TestId[];

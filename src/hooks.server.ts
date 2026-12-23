@@ -15,6 +15,7 @@ import {
 import type { TestId } from '$lib/types/assessment';
 
 const EXPIRED_NOTICE_COOKIE = 'bcs_session_expired_notice';
+const AUTH_ERROR_NOTICE_COOKIE = 'bcs_auth_error_notice';
 
 function parseExpiredNoticeCookie(raw?: string): ServerSessionExpiredPayload | null {
 	if (!raw) return null;
@@ -86,12 +87,19 @@ export const handle: Handle = async ({ event, resolve }) => {
 	event.locals.hasSessionCookie = Boolean(sessionCookie);
 	event.locals.session = null;
 	event.locals.sessionExpiredNotice = null;
+	event.locals.authErrorMessage = null;
 
 	if (event.url.pathname === '/login') {
 		const rawFlash = event.cookies.get(EXPIRED_NOTICE_COOKIE);
 		if (rawFlash) {
 			event.cookies.delete(EXPIRED_NOTICE_COOKIE, { path: '/' });
 			event.locals.sessionExpiredNotice = parseExpiredNoticeCookie(rawFlash);
+		}
+		const rawAuthError = event.cookies.get(AUTH_ERROR_NOTICE_COOKIE);
+		if (rawAuthError) {
+			event.cookies.delete(AUTH_ERROR_NOTICE_COOKIE, { path: '/' });
+			const trimmedAuthError = rawAuthError.trim();
+			event.locals.authErrorMessage = trimmedAuthError || null;
 		}
 	}
 
@@ -118,6 +126,20 @@ export const handle: Handle = async ({ event, resolve }) => {
 				redirect(303, '/login');
 			}
 			event.locals.sessionExpiredNotice = resolved.expiredNotice;
+		} else if (resolved.authErrorMessage) {
+			event.cookies.delete(cookieName, { path: '/' });
+			event.locals.hasSessionCookie = false;
+			if (event.url.pathname !== '/login') {
+				event.cookies.set(AUTH_ERROR_NOTICE_COOKIE, resolved.authErrorMessage, {
+					path: '/',
+					httpOnly: true,
+					sameSite: 'lax',
+					maxAge: 60,
+					secure: event.url.protocol === 'https:'
+				});
+				redirect(303, '/login');
+			}
+			event.locals.authErrorMessage = resolved.authErrorMessage;
 		}
 	}
 
@@ -139,7 +161,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 			redirect(303, '/');
 		}
 		if (pathname.startsWith('/tes/')) {
-			if (event.locals.session.submission) {
+			if (event.locals.session.submission || event.locals.session.hasSchedule === false) {
 				redirect(303, '/');
 			}
 			const slug = pathname.slice('/tes/'.length).split('/')[0];

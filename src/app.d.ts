@@ -11,6 +11,7 @@ declare global {
 			session: ParticipantSessionDto | null;
 			hasSessionCookie: boolean;
 			sessionExpiredNotice?: ServerSessionExpiredPayload | null;
+			authErrorMessage?: string | null;
 		}
 		// interface PageData {}
 		// interface PageState {}

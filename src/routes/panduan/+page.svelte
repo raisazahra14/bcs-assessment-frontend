@@ -189,8 +189,8 @@
 				</div>
 				<div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-slate-600 dark:text-slate-300">
 					<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1">
-						<p class="font-bold text-slate-800 dark:text-slate-100">Username & Password</p>
-						<p>Pastikan penulisan sesuai, termasuk <strong>huruf besar/kecil dan spasi</strong>.</p>
+						<p class="font-bold text-slate-800 dark:text-slate-100">Username &amp; Password</p>
+						<p><strong>Karyawan internal</strong> menggunakan email &amp; password akun <strong>Presensi / BCS Academy</strong>. <strong>Kandidat eksternal</strong> menggunakan akun yang diberikan Tim HR. Pastikan penulisan sesuai, termasuk huruf besar/kecil dan spasi.</p>
 					</div>
 					<div class="p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-100 dark:border-slate-800 space-y-1">
 						<p class="font-bold text-slate-800 dark:text-slate-100">Waktu Login &amp; Batas Sesi</p>

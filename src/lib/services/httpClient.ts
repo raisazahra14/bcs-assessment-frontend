@@ -16,6 +16,7 @@ export interface HttpClientOptions {
 	baseUrl?: string;
 	fetchFn?: typeof fetch;
 	onUnauthorized?: (error: ApiError) => void;
+	onForbidden?: (error: ApiError) => void;
 	timeoutMs?: number;
 }
 
@@ -147,6 +148,9 @@ export function createHttpClient(options: HttpClientOptions = {}): HttpClient {
 				const apiError = new ApiError(message, response.status, code, details);
 				if (response.status === 401 && !skipUnauthorizedCallback) {
 					options.onUnauthorized?.(apiError);
+				}
+				if (response.status === 403) {
+					options.onForbidden?.(apiError);
 				}
 				throw apiError;
 			}
