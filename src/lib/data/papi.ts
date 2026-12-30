@@ -3,7 +3,7 @@ import type { PapiQuestion } from '$lib/types/assessment';
 export const PAPI_QUESTIONS: PapiQuestion[] = [
 	{ num: 1, a: 'Saya seorang pekerja giat', b: 'Saya tidak suka uring-uringan' },
 	{ num: 2, a: 'Saya suka menghasilkan pekerjaan yang lebih baik daripada orang lain', b: 'Saya akan tetap menangani suatu pekerjaan sampai selesai' },
-	{ num: 3, a: 'Saya suka menunjukkan pada orang lain cara melakukan sesuatu', b: 'Saya ingin berusaha sebaik mungkin' },
+	{ num: 3, a: 'Saya suka menunjukkan kepada orang lain cara melakukan sesuatu', b: 'Saya ingin berusaha sebaik mungkin' },
 	{ num: 4, a: 'Saya suka melucu', b: 'Saya senang memberi tahu orang lain hal-hal yang harus dikerjakan' },
 	{ num: 5, a: 'Saya suka bergabung dalam kelompok', b: 'Saya senang diperhatikan oleh kelompok' },
 	{ num: 6, a: 'Saya suka menjalin hubungan pribadi yang akrab', b: 'Saya suka berteman dengan kelompok' },
@@ -26,11 +26,11 @@ export const PAPI_QUESTIONS: PapiQuestion[] = [
 	{ num: 23, a: 'Saya lambat dalam membuat keputusan', b: 'Saya mudah marah' },
 	{ num: 24, a: 'Bila berada dalam satu kelompok, saya suka berdiam diri', b: 'Saya suka mengerjakan beberapa tugas pada saat yang bersamaan' },
 	{ num: 25, a: 'Saya senang bila diundang', b: 'Saya ingin melakukan sesuatu lebih baik daripada orang lain' },
-	{ num: 26, a: 'Saya suka menjalin hubungan pribadi yang akrab', b: 'Saya suka memberi nasihat pada orang lain' },
+	{ num: 26, a: 'Saya suka menjalin hubungan pribadi yang akrab', b: 'Saya suka memberi nasihat kepada orang lain' },
 	{ num: 27, a: 'Saya suka melakukan hal-hal yang baru dan berbeda', b: 'Saya suka menceritakan bagaimana saya berhasil dalam melakukan sesuatu' },
 	{ num: 28, a: 'Apabila pendapat saya benar, saya suka mempertahankannya', b: 'Saya ingin menjadi bagian dari suatu kelompok' },
 	{ num: 29, a: 'Saya tidak mau berbeda dari orang lain', b: 'Saya berusaha akrab dengan orang lain' },
-	{ num: 30, a: 'Saya senang diberitahu bagaimana melakukan sesuatu', b: 'Saya mudah bosan' },
+	{ num: 30, a: 'Saya senang diberi tahu bagaimana melakukan sesuatu', b: 'Saya mudah bosan' },
 	{ num: 31, a: 'Saya bekerja keras', b: 'Saya berpikir dan membuat rencana' },
 	{ num: 32, a: 'Saya memimpin kelompok', b: 'Detail (hal-hal kecil) menarik bagi saya' },
 	{ num: 33, a: 'Saya membuat keputusan dengan mudah dan cepat', b: 'Saya menyimpan barang-barang secara rapi dan teratur' },
@@ -60,7 +60,7 @@ export const PAPI_QUESTIONS: PapiQuestion[] = [
 	{ num: 57, a: 'Saya ingin bertemu orang-orang baru dan melakukan hal baru', b: 'Saya selalu ingin menyelesaikan pekerjaan yang telah saya mulai' },
 	{ num: 58, a: 'Saya biasanya suka mempertahankan keyakinan saya', b: 'Saya biasanya suka bekerja keras' },
 	{ num: 59, a: 'Saya menyukai saran dari orang-orang yang saya kagumi', b: 'Saya suka bertanggung jawab atas orang lain' },
-	{ num: 60, a: 'Saya membiarkan orang lain mempengaruhi diri saya secara kuat', b: 'Saya suka mendapatkan banyak perhatian' },
+	{ num: 60, a: 'Saya membiarkan orang lain memengaruhi diri saya secara kuat', b: 'Saya suka mendapatkan banyak perhatian' },
 	{ num: 61, a: 'Saya biasanya bekerja keras sekali', b: 'Saya biasanya bekerja cepat' },
 	{ num: 62, a: 'Apabila saya berbicara, kelompok menyimak', b: 'Saya terampil menggunakan peralatan' },
 	{ num: 63, a: 'Saya lambat dalam berteman', b: 'Saya lambat dalam mengambil keputusan' },
@@ -77,7 +77,7 @@ export const PAPI_QUESTIONS: PapiQuestion[] = [
 	{ num: 74, a: 'Saya bekerja cepat', b: 'Saya mudah berteman' },
 	{ num: 75, a: 'Saya biasanya bersemangat atau bergairah', b: 'Saya menggunakan banyak waktu untuk berpikir' },
 	{ num: 76, a: 'Saya sangat ramah terhadap orang lain', b: 'Saya menyukai pekerjaan yang menuntut ketelitian' },
-	{ num: 77, a: 'Saya banyak berpikir dan merencana', b: 'Saya menyimpan segala sesuatu pada tempatnya' },
+	{ num: 77, a: 'Saya banyak berpikir dan merencanakan', b: 'Saya menyimpan segala sesuatu pada tempatnya' },
 	{ num: 78, a: 'Saya menyukai pekerjaan yang menuntut hal-hal yang mendetail', b: 'Saya tidak cepat marah' },
 	{ num: 79, a: 'Saya suka mengikuti orang-orang yang saya kagumi', b: 'Saya selalu menyelesaikan pekerjaan yang telah saya mulai' },
 	{ num: 80, a: 'Saya menyukai petunjuk-petunjuk yang jelas', b: 'Saya suka bekerja keras' },
@@ -90,5 +90,5 @@ export const PAPI_QUESTIONS: PapiQuestion[] = [
 	{ num: 87, a: 'Saya suka bekerja dengan teori', b: 'Saya suka melaksanakan pekerjaan detail' },
 	{ num: 88, a: 'Saya melaksanakan pekerjaan detail', b: 'Saya suka mengatur pekerjaan saya' },
 	{ num: 89, a: 'Saya meletakkan segala sesuatu pada tempatnya', b: 'Saya selalu menyenangkan' },
-	{ num: 90, a: 'Saya senang diberitahu hal-hal yang harus saya kerjakan', b: 'Saya harus menyelesaikan apa yang telah saya mulai.' }
+	{ num: 90, a: 'Saya senang diberi tahu hal-hal yang harus saya kerjakan', b: 'Saya harus menyelesaikan apa yang telah saya mulai' }
 ];
